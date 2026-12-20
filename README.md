@@ -18,8 +18,9 @@ Aggiornamento con `brew upgrade --cask supertimor`, rimozione con `brew uninstal
 SuperTimor ha una firma ad-hoc e non è notarizzato da Apple: la cask rimuove l'attributo di quarantena dopo l'installazione.
 Requisiti: macOS 14 o successivo, Apple silicon o Intel.
 
-Prima si chiamava **MacScan**: chi l'aveva installato con `brew install --cask massan71/tap/macscan` passa a SuperTimor
-con `brew update && brew upgrade`. Impostazioni, cache, quarantena e monitoraggio vengono spostati da soli
+Prima si chiamava **MacScan**: chi l'aveva installato con brew passa a SuperTimor con
+`brew update && brew install --cask massan71/tap/supertimor` (brew sostituisce MacScan; serve nominare il tap
+perché Homebrew chiede di autorizzare per nome le cask dei tap esterni). Impostazioni, cache, quarantena e monitoraggio vengono spostati da soli
 (`~/.config/macscan` → `~/.config/supertimor` e così via).
 
 ## File scaricati
