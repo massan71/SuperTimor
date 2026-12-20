@@ -116,6 +116,8 @@ struct Config: Codable {
     var virustotal_api_key: String?
     var otx_api_key: String?
     var nvd_api_key: String?
+    /// Chiave dell'API di Claude (in alternativa a `ant auth login` o ANTHROPIC_API_KEY).
+    var anthropic_api_key: String?
     var ai_model: String?
     /// "claude" (default) oppure "ollama".
     var ai_provider: String?
@@ -144,6 +146,7 @@ struct Config: Codable {
       "virustotal_api_key": "",
       "otx_api_key": "",
       "nvd_api_key": "",
+      "anthropic_api_key": "",
       "ai_provider": "claude",
       "ai_model": "",
       "ollama_host": "http://localhost:11434",

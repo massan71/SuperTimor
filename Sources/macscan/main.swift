@@ -1,6 +1,6 @@
 import Foundation
 
-let version = "1.0.1"
+let version = "1.1.0"
 
 let usage = """
 macscan — antimalware gratuito per macOS (scansione, euristica, IOC, analisi AI, quarantena, tempo reale)
@@ -197,14 +197,15 @@ case "config":
     } else {
         try? Config.template.write(to: Paths.configFile, atomically: true, encoding: .utf8)
         chmod(Paths.configFile.path, 0o600)
-        print("Creato \(Paths.configFile.path) (leggibile solo da te). Inserisci le chiavi API che vuoi usare:")
+        print("Creato \(Paths.configFile.path) (leggibile solo da te). Inserisci le chiavi API che vuoi usare")
+        print("(più comodo: app MacScan → Impostazioni):")
     }
     print("""
       abusech_auth_key   → MalwareBazaar, ThreatFox, URLhaus (gratuita: https://auth.abuse.ch)
       virustotal_api_key → ricerca hash con --online (gratuita: https://www.virustotal.com)
       otx_api_key        → ricerca hash con --online (gratuita: https://otx.alienvault.com)
       nvd_api_key        → aggiornamenti NVD più veloci (facoltativa: https://nvd.nist.gov/developers/request-an-api-key)
-      Claude (--ai)      → `ant auth login`, oppure la variabile ANTHROPIC_API_KEY
+      anthropic_api_key  → analisi AI con Claude (oppure `ant auth login` o la variabile ANTHROPIC_API_KEY)
       Ollama (--ai-provider ollama) → nessuna chiave: installa Ollama e un modello (`ollama pull qwen2.5`)
     Le chiavi si possono anche passare come variabili d'ambiente: ABUSECH_AUTH_KEY, VT_API_KEY, OTX_API_KEY, NVD_API_KEY.
     """)

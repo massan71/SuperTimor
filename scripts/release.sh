@@ -1,0 +1,53 @@
+#!/bin/bash
+# Pubblica una nuova versione di MacScan e aggiorna la cask nel tap Homebrew.
+#
+#   ./scripts/release.sh 1.2.0 "Note di rilascio"
+#
+# 1. imposta la versione nel comando, compila MacScan.app (universale) e lo zip;
+# 2. crea il commit «MacScan <versione>», il tag v<versione> e li spinge su GitHub;
+# 3. pubblica la release GitHub con lo zip;
+# 4. aggiorna version e sha256 di Casks/macscan.rb in massan71/homebrew-tap e la spinge.
+#    Usa ../homebrew-tap se esiste accanto a questo repository, altrimenti una copia temporanea.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="${1:?Uso: scripts/release.sh <versione> [note]}"
+NOTES="${2:-MacScan $VERSION}"
+REPO=massan71/MacScan
+TAP=massan71/homebrew-tap
+
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versione non valida: $VERSION" >&2; exit 1; }
+git diff --quiet HEAD -- . ':!Sources/macscan/main.swift' 2>/dev/null || echo "Nota: ci sono modifiche non salvate, entrano nel commit della release."
+gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1 && { echo "La release v$VERSION esiste già." >&2; exit 1; }
+
+sed -i '' "s/^let version = \".*\"/let version = \"$VERSION\"/" Sources/macscan/main.swift
+VERSION="$VERSION" ./scripts/build-app.sh
+ZIP="build/MacScan-$VERSION.zip"
+SHA=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
+
+git add -A
+git commit -q -m "MacScan $VERSION" || true
+git tag "v$VERSION"
+git push -q origin HEAD "v$VERSION"
+
+gh release create "v$VERSION" "$ZIP" --repo "$REPO" --title "MacScan $VERSION" --notes "$NOTES
+
+Installazione: \`brew install --cask massan71/tap/macscan\` · aggiornamento: \`brew upgrade --cask macscan\`"
+
+# Controlla che lo zip scaricabile sia quello appena creato.
+DL=$(curl -fsSL "https://github.com/$REPO/releases/download/v$VERSION/MacScan-$VERSION.zip" | shasum -a 256 | cut -d' ' -f1)
+[[ "$DL" == "$SHA" ]] || { echo "Lo sha256 scaricato ($DL) non corrisponde a quello locale ($SHA)." >&2; exit 1; }
+
+if [[ -d ../homebrew-tap/.git ]]; then
+  TAPDIR=../homebrew-tap; git -C "$TAPDIR" pull -q --ff-only
+else
+  TAPDIR=$(mktemp -d)/homebrew-tap; gh repo clone "$TAP" "$TAPDIR" -- -q
+fi
+CASK="$TAPDIR/Casks/macscan.rb"
+sed -i '' -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" "$CASK"
+git -C "$TAPDIR" add Casks/macscan.rb
+git -C "$TAPDIR" commit -q -m "Update MacScan to $VERSION"
+git -C "$TAPDIR" push -q
+
+echo "Pubblicato MacScan $VERSION (sha256 $SHA) e aggiornata la cask."
+echo "Aggiorna con: brew update && brew upgrade --cask macscan"

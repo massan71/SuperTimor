@@ -19,6 +19,7 @@ enum AIAnalyzer {
         let env = ProcessInfo.processInfo.environment
         if let k = env["ANTHROPIC_API_KEY"], !k.isEmpty { return Auth(header: "x-api-key", value: k) }
         if let t = env["ANTHROPIC_AUTH_TOKEN"], !t.isEmpty { return Auth(header: "Authorization", value: "Bearer \(t)") }
+        if let k = Config.load().anthropic_api_key, !k.isEmpty { return Auth(header: "x-api-key", value: k) }
         // Accesso fatto con `ant auth login` (Claude Console)
         let o = sh(["ant", "auth", "print-credentials", "--access-token"], timeout: 20)
         let tok = o.out.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -4,24 +4,25 @@ import AppKit
 @main
 struct MacScanBarApp: App {
     @StateObject private var store = Store()
+    @StateObject private var config = ConfigFile()
 
     var body: some Scene {
         MenuBarExtra {
             MenuView().environmentObject(store)
         } label: {
-            Image(systemName: store.running != nil ? "shield.lefthalf.filled"
-                  : store.worst >= .high ? "exclamationmark.shield.fill"
-                  : store.worst >= .medium ? "exclamationmark.shield" : "checkmark.shield")
+            Image(nsImage: MenuIcon.image(store.running != nil ? .scanning
+                  : store.worst >= .high ? .danger
+                  : store.worst >= .medium ? .warning : .ok))
         }
         .menuBarExtraStyle(.window)
 
         Window("macscan — Risultati", id: "results") {
-            ResultsView().environmentObject(store).frame(minWidth: 860, minHeight: 520)
+            ResultsView().environmentObject(store).environmentObject(config).frame(minWidth: 860, minHeight: 520)
         }
         // Finestra normale invece della scena Settings: in un'app solo-barra-dei-menu
         // SettingsLink spesso non porta la finestra in primo piano.
         Window("macscan — Impostazioni", id: "settings") {
-            SettingsView().environmentObject(store)
+            SettingsView().environmentObject(store).environmentObject(config)
         }
         .windowResizability(.contentSize)
     }
@@ -55,7 +56,7 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Image(systemName: "shield.checkered").font(.title2).foregroundStyle(.tint)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
                 VStack(alignment: .leading) {
                     Text("macscan").font(.headline)
                     Text(statusLine).font(.caption).foregroundStyle(.secondary)
@@ -159,8 +160,8 @@ struct ResultsView: View {
     @State private var search = ""
     @State private var confirmRemove: Finding?
     @State private var confirmAI = false
-    @AppStorage("aiProvider") private var aiProvider = "claude"
-    @AppStorage("aiModel") private var aiModel = ""
+    @EnvironmentObject var config: ConfigFile
+    private var aiProvider: String { config.aiProvider }
 
     var filtered: [Finding] {
         store.findings.filter { $0.severity >= minSev }
@@ -196,7 +197,7 @@ struct ResultsView: View {
             }
         }
         .confirmationDialog("Analizzare i risultati con l'AI?", isPresented: $confirmAI) {
-            Button("Analizza con \(aiProvider == "ollama" ? "Ollama (locale)" : "Claude")") { store.analyze(provider: aiProvider, model: aiModel) }
+            Button("Analizza con \(aiProvider == "ollama" ? "Ollama (locale)" : "Claude")") { store.analyze(provider: config.aiProvider, model: config.aiModel) }
         } message: {
             Text(aiProvider == "ollama"
                  ? "L'analisi avviene sul tuo Mac con Ollama: i dati non escono dal computer."
@@ -341,38 +342,3 @@ struct QuarantineView: View {
 
 // MARK: - Impostazioni
 
-struct SettingsView: View {
-    @EnvironmentObject var store: Store
-    @AppStorage("aiProvider") private var aiProvider = "claude"
-    @AppStorage("aiModel") private var aiModel = ""
-
-    var body: some View {
-        Form {
-            Section("Analisi AI") {
-                Picker("Provider", selection: $aiProvider) {
-                    Text("Claude (online)").tag("claude")
-                    Text("Ollama (locale)").tag("ollama")
-                }
-                TextField("Modello", text: $aiModel, prompt: Text(aiProvider == "ollama" ? "es. qwen2.5 (vuoto = il primo installato)" : "claude-opus-5-5"))
-                Text(aiProvider == "ollama"
-                     ? "Serve Ollama in esecuzione su localhost:11434 con almeno un modello."
-                     : "Credenziali: `ant auth login` nel Terminale oppure la variabile ANTHROPIC_API_KEY. L'uso dell'API è a pagamento.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Protezione") {
-                Toggle("Protezione in tempo reale", isOn: Binding(get: { store.watchRunning }, set: { store.setWatch($0) }))
-                    .disabled(store.running != nil)
-            }
-            Section("Fonti delle minacce") {
-                Button("Apri file di configurazione (chiavi API)") { store.openConfig() }
-                Button("Aggiorna fonti ora") { store.update() }.disabled(store.running != nil)
-            }
-            Section {
-                LabeledContent("Comando", value: store.cli?.tilde ?? "non trovato")
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 460)
-        .onAppear { store.reload() }
-    }
-}

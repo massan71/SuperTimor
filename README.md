@@ -18,18 +18,32 @@ Aggiornamento con `brew upgrade --cask macscan`, rimozione con `brew uninstall -
 MacScan ha una firma ad-hoc e non è notarizzato da Apple: la cask rimuove l'attributo di quarantena dopo l'installazione.
 Requisiti: macOS 14 o successivo, Apple silicon o Intel.
 
+## App nella barra dei menu
+
+MacScan.app mostra uno scudo nella barra dei menu: spunta se è tutto a posto, punto esclamativo per rischi medi,
+scudo pieno per rischi alti, una linea di scansione mentre lavora. Dal menu: scansione rapida o completa,
+aggiornamento delle fonti, protezione in tempo reale e la finestra dei risultati (dettagli, VirusTotal,
+quarantena e ripristino, analisi AI).
+
+**Impostazioni** (dal menu): provider e modello AI, chiave di Claude o indirizzo di Ollama, fonti attive e chiavi
+API (abuse.ch, VirusTotal, OTX, NVD). Si salvano da sole in `~/.config/macscan/config.json`, lo stesso file
+usato dal comando `macscan`, leggibile solo dal tuo utente.
+
 ## Compilazione
 
 ```bash
 ./scripts/build-app.sh        # crea build/MacScan.app (universale) e lo zip di release
 ```
 
+Nuova versione (release GitHub + aggiornamento della cask nel tap): `./scripts/release.sh 1.2.0 "note"`.
+L'icona si rigenera con `swift scripts/make-icon.swift`.
+
 Solo il comando: `swift build -c release` e poi `.build/release/macscan`.
 
 ## Uso rapido
 
 ```bash
-macscan config          # crea ~/.config/macscan/config.json per le chiavi API (tutte facoltative)
+macscan config          # crea ~/.config/macscan/config.json (più comodo: app → Impostazioni)
 macscan update          # scarica firme, IOC, regole YARA e vulnerabilità nella cache locale
 macscan scan            # scansione completa
 macscan scan --ai       # + analisi AI dei risultati sospetti (chiede conferma prima di inviare)
@@ -86,7 +100,7 @@ L'uso dell'API è a pagamento sull'account della Console.
 Usa l'API di Ollama su `http://localhost:11434` (modificabile con `ollama_host` nella configurazione o con `OLLAMA_HOST`).
 I dati non escono dal Mac, quindi non viene chiesta conferma. Se `--ai-model` manca usa il primo modello installato.
 Per risultati affidabili conviene un modello da almeno 7-8 miliardi di parametri (es. `qwen2.5`, `llama3.1`).
-Per renderlo predefinito: `"ai_provider": "ollama"` in `~/.config/macscan/config.json`.
+Per renderlo predefinito: app → Impostazioni → Analisi AI, oppure `"ai_provider": "ollama"` in `~/.config/macscan/config.json`.
 
 ## Rimozione
 
