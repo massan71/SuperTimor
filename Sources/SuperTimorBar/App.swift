@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UserNotifications
 
 @main
 struct SuperTimorBarApp: App {
@@ -50,6 +51,7 @@ struct SevBadge: View {
 
 struct MenuView: View {
     @EnvironmentObject var store: Store
+    @State private var delivered = 0
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -114,6 +116,17 @@ struct MenuView: View {
                 }
             }
 
+            if delivered > 0 {
+                Button {
+                    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+                    delivered = 0
+                } label: {
+                    Label("Cancella notifiche (\(delivered))", systemImage: "bell.slash")
+                }
+                .buttonStyle(.borderless)
+                .help("Toglie tutte le notifiche di SuperTimor dal Centro Notifiche. I risultati restano nell'app.")
+            }
+
             Divider()
             HStack {
                 Button("Apri risultati") { open("results") }
@@ -125,7 +138,13 @@ struct MenuView: View {
         }
         .padding(14)
         .frame(width: 340)
-        .onAppear { store.reload() }
+        .onAppear {
+            store.reload()
+            UNUserNotificationCenter.current().getDeliveredNotifications { list in
+                let n = list.count
+                Task { @MainActor in delivered = n }
+            }
+        }
         .alert("SuperTimor", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("OK") { store.alert = nil }
         } message: { Text(store.alert ?? "") }
@@ -195,6 +214,10 @@ struct ResultsView: View {
                     .disabled(store.running != nil)
                 Button { confirmAI = true } label: { Label("Analizza con AI", systemImage: "sparkles") }
                     .disabled(store.running != nil || store.findings.isEmpty)
+                Button {
+                    UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+                } label: { Label("Cancella notifiche", systemImage: "bell.slash") }
+                    .help("Toglie tutte le notifiche di SuperTimor dal Centro Notifiche. I risultati restano qui.")
                 Menu {
                     Button("Esporta report in HTML…") { store.export(pdf: false) }
                     Button("Esporta report in PDF…") { store.export(pdf: true) }
