@@ -50,7 +50,7 @@ enum MenuIcon {
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = "macscan"
+        img.accessibilityDescription = "SuperTimor"
         return img
     }
 }

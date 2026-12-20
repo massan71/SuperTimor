@@ -6,19 +6,20 @@ import CoreServices
 /// Rileva e notifica; non può bloccare l'esecuzione (servirebbe l'entitlement Endpoint Security).
 final class Watcher {
     static var shared: Watcher?
-    static let agentLabel = "com.macscan.watch"
+    static let agentLabel = "com.supertimor.watch"
     static var agentPlist: URL { Paths.home.appendingPathComponent("Library/LaunchAgents/\(agentLabel).plist") }
-    static let logFile = Paths.home.appendingPathComponent("Library/Logs/macscan.log")
+    static let logFile = Paths.home.appendingPathComponent("Library/Logs/supertimor.log")
 
     let intel: IntelDB
     let minNotify: Severity
     let useAI: Bool
     let ai: AIAnalyzer.Settings
     private var pending = Set<String>()
-    private let queue = DispatchQueue(label: "macscan.watch")
+    private let queue = DispatchQueue(label: "supertimor.watch")
     private var seen = Set<String>()
     private var stream: FSEventStreamRef?
     private var primed = false
+    private var analyzedDownloads = Set<String>()
 
     let watchedDirs: [String] = [
         Paths.home.appendingPathComponent("Library/LaunchAgents").path,
@@ -74,17 +75,22 @@ final class Watcher {
 
     func enqueue(_ path: String) {
         // Ignora i nostri file e le cache rumorose.
-        if path.contains("/macscan/") || path.hasSuffix(".DS_Store") || path.contains("/Caches/") || path.hasSuffix(".crdownload") || path.hasSuffix(".download") { return }
+        if path.contains("/supertimor/") || path.hasSuffix(".DS_Store") || path.contains("/Caches/") || path.hasSuffix(".crdownload") || path.hasSuffix(".download")
+            || path.contains(".download/") || path.hasSuffix(".part") || path.hasSuffix(".partial") { return }
         let first = pending.isEmpty
         pending.insert(path)
         if first { queue.asyncAfter(deadline: .now() + 2) { [weak self] in self?.flush() } }
     }
 
     private func flush() {
-        let batch = pending; pending.removeAll()
+        var batch = pending; pending.removeAll()
         let report = Report()
         let ctx = ScanContext(report: report, intel: intel, deep: false)
         let launchDirs = PersistenceChecks.launchDirs.map(\.path)
+        var yaraTargets: [URL] = []
+        for p in batch {
+            if let r = p.range(of: ".app/") { batch.remove(p); batch.insert(String(p[..<r.lowerBound]) + ".app") }
+        }
         for p in batch where FileManager.default.fileExists(atPath: p) {
             let dir = (p as NSString).deletingLastPathComponent
             if launchDirs.contains(dir) && p.hasSuffix(".plist") {
@@ -93,12 +99,19 @@ final class Watcher {
                 if report.findings.last?.severity == .info, let i = report.findings.indices.last {
                     report.update { $0[i].severity = .low }
                 }
+            } else if DownloadChecks.handles(URL(fileURLWithPath: p)) {
+                // Download appena arrivato: avvisa prima che venga aperto.
+                let key = "\(p)|\((try? FileManager.default.attributesOfItem(atPath: p))?[.size] as? Int ?? 0)"
+                if analyzedDownloads.insert(key).inserted { DownloadChecks.analyze(URL(fileURLWithPath: p), ctx) }
             } else if p.hasSuffix("TCC.db") {
                 TCCChecks.run(ctx)
             } else {
                 FileChecks.analyzeFile(URL(fileURLWithPath: p), ctx)
+                yaraTargets.append(URL(fileURLWithPath: p))
             }
         }
+        // Regole YARA sui file nuovi (al massimo 20 per giro, per non pesare sul Mac).
+        for u in yaraTargets.prefix(20) { FileChecks.yara(ctx, roots: [u]) }
         emit(report)
     }
 
@@ -112,7 +125,7 @@ final class Watcher {
             // Primo passaggio: memorizza ciò che c'è già, segnala solo le novità successive.
             primed = true
             report.findings.forEach { seen.insert($0.baselineKey) }
-            out("Stato iniziale: \(report.findings.count) elementi già noti (vedi `macscan scan`).")
+            out("Stato iniziale: \(report.findings.count) elementi già noti (vedi `supertimor scan`).")
             return
         }
         emit(report)
@@ -138,8 +151,11 @@ final class Watcher {
 
     private func notify(_ f: Finding) {
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
-        let msg = esc(String("\(f.title) — \((f.path as NSString).lastPathComponent)".prefix(200)))
-        sh(["osascript", "-e", "display notification \"\(msg)\" with title \"macscan: rischio \(f.severity.label)\" sound name \"Basso\""])
+        let name = (f.path as NSString).lastPathComponent
+        let msg = esc(String((f.category == "download" ? "Non aprire «\(name)»: \(f.details.first { !$0.hasPrefix("scaricato") } ?? f.title)"
+                                                       : "\(f.title) — \(name)").prefix(200)))
+        let title = f.category == "download" ? "Download pericoloso (rischio \(f.severity.label))" : "rischio \(f.severity.label)"
+        sh(["osascript", "-e", "display notification \"\(msg)\" with title \"SuperTimor: \(esc(title))\" sound name \"Basso\""])
     }
 
     private func out(_ s: String) {
@@ -154,7 +170,7 @@ final class Watcher {
         guard let exe = Bundle.main.executablePath else { return 1 }
         if exe.contains("/.build/") {
             print("Attenzione: stai installando il binario dalla cartella di build. Copialo prima in un percorso stabile, ad es.:")
-            print("  sudo cp \(exe) /usr/local/bin/macscan && /usr/local/bin/macscan watch --install")
+            print("  sudo cp \(exe) /usr/local/bin/supertimor && /usr/local/bin/supertimor watch --install")
         }
         let plist: [String: Any] = [
             "Label": agentLabel,

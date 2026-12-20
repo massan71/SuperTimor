@@ -1,7 +1,7 @@
 import Foundation
 import AppKit
 
-// MARK: - Modelli letti dai file JSON di macscan
+// MARK: - Modelli letti dai file JSON di supertimor
 
 enum Sev: Int, Codable, Comparable, CaseIterable, Identifiable {
     case info = 0, low, medium, high
@@ -64,14 +64,14 @@ final class Store: ObservableObject {
     @Published var alert: String?
 
     let home = FileManager.default.homeDirectoryForCurrentUser
-    var reportURL: URL { home.appendingPathComponent("Library/Caches/macscan/last-report.json") }
-    var manifestURL: URL { home.appendingPathComponent("Library/Application Support/macscan/Quarantine/manifest.json") }
+    var reportURL: URL { home.appendingPathComponent("Library/Caches/supertimor/last-report.json") }
+    var manifestURL: URL { home.appendingPathComponent("Library/Application Support/supertimor/Quarantine/manifest.json") }
 
-    /// Il comando macscan: prima quello incluso nell'app, poi quelli installati.
+    /// Il comando supertimor: prima quello incluso nell'app, poi quelli installati.
     var cli: String? {
         var candidates: [String] = []
-        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("macscan").path { candidates.append(bundled) }
-        candidates += [home.appendingPathComponent(".local/bin/macscan").path, "/usr/local/bin/macscan", "/opt/homebrew/bin/macscan"]
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("supertimor").path { candidates.append(bundled) }
+        candidates += [home.appendingPathComponent(".local/bin/supertimor").path, "/usr/local/bin/supertimor", "/opt/homebrew/bin/supertimor"]
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
@@ -85,17 +85,22 @@ final class Store: ObservableObject {
     }
 
     /// Dopo un `brew upgrade` la cask ferma il monitoraggio e brew riapre l'app: se il monitoraggio
-    /// era attivo (file watch-enabled.json scritto da `macscan watch --install`) lo riattiva.
+    /// era attivo (file watch-enabled.json scritto da `supertimor watch --install`) lo riattiva.
     func restoreWatchIfNeeded() {
-        let marker = home.appendingPathComponent(".config/macscan/watch-enabled.json")
-        guard FileManager.default.fileExists(atPath: marker.path), let cli else { return }
+        guard let cli else { return }
+        let marker = home.appendingPathComponent(".config/supertimor/watch-enabled.json")
         let uid = getuid()
         Task.detached { [weak self] in
-            let loaded = Store.runSync(["/bin/launchctl", "print", "gui/\(uid)/com.macscan.watch"]).code == 0
-            if !loaded { _ = Store.runSync([cli, "watch", "--restore"]) }
+            // Qualunque comando sposta prima i dati del vecchio MacScan nelle cartelle di SuperTimor.
+            _ = Store.runSync([cli, "version"])
+            if FileManager.default.fileExists(atPath: marker.path),
+               Store.runSync(["/bin/launchctl", "print", "gui/\(uid)/com.supertimor.watch"]).code != 0 {
+                _ = Store.runSync([cli, "watch", "--restore"])
+            }
             await MainActor.run { self?.reload() }
         }
     }
+
 
     func reload() {
         if let d = try? Data(contentsOf: reportURL), let r = try? JSONDecoder().decode(ReportFile.self, from: d) {
@@ -107,7 +112,7 @@ final class Store: ObservableObject {
         quarantine = (try? Data(contentsOf: manifestURL)).flatMap { try? JSONDecoder().decode([QEntry].self, from: $0) } ?? []
         let uid = getuid()
         Task.detached { [weak self] in
-            let out = Store.runSync(["/bin/launchctl", "print", "gui/\(uid)/com.macscan.watch"])
+            let out = Store.runSync(["/bin/launchctl", "print", "gui/\(uid)/com.supertimor.watch"])
             let on = out.code == 0 && out.text.contains("state = running")
             await MainActor.run { self?.watchRunning = on }
         }
@@ -128,7 +133,7 @@ final class Store: ObservableObject {
     func openConfig() {
         run("Configurazione", ["config"]) { [weak self] in
             guard let self else { return }
-            NSWorkspace.shared.open(self.home.appendingPathComponent(".config/macscan/config.json"))
+            NSWorkspace.shared.open(self.home.appendingPathComponent(".config/supertimor/config.json"))
         }
     }
 
@@ -137,10 +142,10 @@ final class Store: ObservableObject {
         else { alert = "Il file non esiste più:\n\(path)" }
     }
 
-    /// Esegue macscan in background; le righe «→ …» su stderr diventano l'avanzamento.
+    /// Esegue supertimor in background; le righe «→ …» su stderr diventano l'avanzamento.
     func run(_ name: String, _ args: [String], showOutput: Bool = false, then: (() -> Void)? = nil) {
         guard running == nil else { return }
-        guard let cli else { alert = "Comando macscan non trovato. Reinstalla l'app."; return }
+        guard let cli else { alert = "Comando supertimor non trovato. Reinstalla l'app."; return }
         running = name; progress = ""
         Task.detached { [weak self] in
             let p = Process()
@@ -161,7 +166,7 @@ final class Store: ObservableObject {
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 text = String(decoding: data, as: UTF8.self)
-            } catch { text = "Impossibile avviare macscan: \(error.localizedDescription)" }
+            } catch { text = "Impossibile avviare supertimor: \(error.localizedDescription)" }
             err.fileHandleForReading.readabilityHandler = nil
             let output = text
             await MainActor.run {

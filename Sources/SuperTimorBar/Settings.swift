@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Legge e scrive ~/.config/macscan/config.json, lo stesso file usato dal comando `macscan`
+/// Legge e scrive ~/.config/supertimor/config.json, lo stesso file usato dal comando `supertimor`
 /// (scansioni, aggiornamenti e monitoraggio in tempo reale). Le chiavi sconosciute restano intatte.
 @MainActor
 final class ConfigFile: ObservableObject {
@@ -17,7 +17,7 @@ final class ConfigFile: ObservableObject {
     ]
     static let defaultTags = ["macOS", "AMOS", "AtomicStealer", "Poseidon", "Banshee", "Cthulhu", "MacSync", "Odyssey"]
 
-    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/macscan/config.json")
+    let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/supertimor/config.json")
     private var raw: [String: Any] = [:]
     private var saveTask: Task<Void, Never>?
 

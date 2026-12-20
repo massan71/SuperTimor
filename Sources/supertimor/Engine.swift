@@ -131,7 +131,7 @@ enum Engine {
         if !hadBaseline { Swift.print("  baseline creata: dalla prossima scansione vedrai cosa è cambiato") }
         for n in report.notes { Swift.print("  nota: \(n)") }
         switch report.worst {
-        case .high: Swift.print(c(.high, "\n  Trovati elementi ad ALTO rischio. Verificali, poi usa `macscan remove` per metterli in quarantena."))
+        case .high: Swift.print(c(.high, "\n  Trovati elementi ad ALTO rischio. Verificali, poi usa `supertimor remove` per metterli in quarantena."))
         case .medium: Swift.print(c(.medium, "\n  Nessun rischio alto; controlla gli elementi MEDI."))
         default: Swift.print("\n  Nessun elemento sospetto rilevante.")
         }

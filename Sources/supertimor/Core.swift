@@ -101,9 +101,9 @@ final class Report {
 
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
-    static let configDir = home.appendingPathComponent(".config/macscan")
+    static let configDir = home.appendingPathComponent(".config/supertimor")
     static let configFile = configDir.appendingPathComponent("config.json")
-    static let cacheDir = home.appendingPathComponent("Library/Caches/macscan")
+    static let cacheDir = home.appendingPathComponent("Library/Caches/supertimor")
     static let baselineFile = configDir.appendingPathComponent("baseline.json")
 
     static func ensure(_ url: URL) {

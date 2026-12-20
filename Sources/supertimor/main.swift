@@ -3,10 +3,10 @@ import Foundation
 let version = "1.1.2"
 
 let usage = """
-macscan — antimalware gratuito per macOS (scansione, euristica, IOC, analisi AI, quarantena, tempo reale)
+supertimor — antimalware gratuito per macOS (scansione, euristica, IOC, analisi AI, quarantena, tempo reale)
 
 USO
-  macscan scan [percorsi…] [opzioni]   scansione completa (default: Download, Desktop, /Users/Shared, /tmp, Application Support)
+  supertimor scan [percorsi…] [opzioni]   scansione completa (default: Download, Desktop, /Users/Shared, /tmp, Application Support)
       --quick              salta file e app (solo sistema, persistenza, processi, rete, privacy)
       --deep               verifica completa delle firme (più lenta)
       --depth N            profondità massima nelle cartelle (default 5)
@@ -20,24 +20,27 @@ USO
       --ai-model MODELLO   modello (default claude-opus-5-5; con Ollama il primo installato, es. qwen2.5)
       --no-baseline        non aggiornare la baseline
       --no-color
-  macscan analyze [--ai-provider P] [--ai-model M] [--ai-min LIVELLO] [--yes]
+  supertimor check FILE…                  controlla subito file, app o download (dmg, zip, pkg compresi)
+  supertimor analyze [--ai-provider P] [--ai-model M] [--ai-min LIVELLO] [--yes]
                                        analisi AI dell'ultima scansione, senza ripeterla
-  macscan update [--only kev,apple,nvd,osv,malwarebazaar,threatfox,urlhaus,yara]
+  supertimor update [--only kev,apple,nvd,osv,malwarebazaar,threatfox,urlhaus,yara]
                                        scarica firme, IOC e vulnerabilità nella cache locale
-  macscan status                       stato delle fonti e della cache
-  macscan remove [ID…] [--min LIVELLO] [--yes]
+  supertimor status                       stato delle fonti e della cache
+  supertimor remove [ID…] [--min LIVELLO] [--yes]
                                        ferma, scarica e mette in quarantena gli elementi dell'ultima scansione
-  macscan quarantine                   elenca la quarantena
-  macscan restore ID… | --all          ripristina dalla quarantena
-  macscan watch [--notify LIVELLO] [--ai] [--ai-provider P] [--ai-model M] [--install | --uninstall]
+  supertimor quarantine                   elenca la quarantena
+  supertimor restore ID… | --all          ripristina dalla quarantena
+  supertimor watch [--notify LIVELLO] [--ai] [--ai-provider P] [--ai-model M] [--install | --uninstall]
                                        monitoraggio in tempo reale (FSEvents)
-  macscan config                       crea il file di configurazione con le chiavi API
+  supertimor config                       crea il file di configurazione con le chiavi API
 
 Codici di uscita della scansione: 0 pulito, 1 rischio medio, 2 rischio alto.
 """
 
 var args = Array(CommandLine.arguments.dropFirst())
 let command = args.first ?? "help"
+// Dal vecchio nome MacScan: sposta i dati (il servizio di monitoraggio in esecuzione non tocca i servizi).
+Migration.run(touchAgent: command != "watch" || args.contains { ["--install", "--restore", "--uninstall"].contains($0) })
 if !args.isEmpty { args.removeFirst() }
 
 func flag(_ name: String) -> Bool {
@@ -89,9 +92,9 @@ case "scan":
     let intel = IntelDB.load()
     let report = Report()
     let ctx = ScanContext(report: report, intel: intel, deep: deep)
-    if intel.isEmpty { report.note("Cache delle minacce vuota: esegui `macscan update` per scaricare firme, IOC e CVE") }
+    if intel.isEmpty { report.note("Cache delle minacce vuota: esegui `supertimor update` per scaricare firme, IOC e CVE") }
     else if let last = intel.meta.updated.values.max(), let d = ISO8601DateFormatter().date(from: last),
-            Date().timeIntervalSince(d) > 7 * 86400 { report.note("Cache delle minacce più vecchia di 7 giorni: esegui `macscan update`") }
+            Date().timeIntervalSince(d) > 7 * 86400 { report.note("Cache delle minacce più vecchia di 7 giorni: esegui `supertimor update`") }
 
     var steps: [(String, () -> Void)] = [
         ("protezioni di sistema", { SystemChecks.run(ctx) }),
@@ -111,6 +114,8 @@ case "scan":
             : paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         steps.append(("applicazioni e vulnerabilità", { AppChecks.run(ctx) }))
         steps.append(("file", { FileChecks.run(ctx, roots: roots, maxDepth: depth) }))
+        let dlRoots = paths.isEmpty ? [home.appendingPathComponent("Downloads"), home.appendingPathComponent("Desktop")] : roots
+        steps.append(("file scaricati (immagini disco, archivi, pacchetti, app)", { DownloadChecks.run(ctx, roots: dlRoots) }))
     }
     for (name, fn) in steps { log("Controllo \(name)…"); fn() }
 
@@ -124,11 +129,31 @@ case "scan":
     Engine.print(report, min: minSev, color: isatty(1) == 1 && !noColor, elapsed: Date().timeIntervalSince(t0), hadBaseline: hadBaseline || noBaseline || quick || !paths.isEmpty)
     exit(report.worst == .high ? 2 : report.worst == .medium ? 1 : 0)
 
+case "check":
+    // Analizza al momento file, app o download indicati (immagini disco, archivi e pacchetti compresi).
+    let targets = args.filter { !$0.hasPrefix("--") }
+    guard !targets.isEmpty else { print("Indica uno o più file da controllare."); exit(64) }
+    let t0 = Date()
+    let report = Report()
+    let ctx = ScanContext(report: report, intel: IntelDB.load(), deep: true)
+    for t in targets {
+        let u = URL(fileURLWithPath: (t as NSString).expandingTildeInPath)
+        guard FileManager.default.fileExists(atPath: u.path) else { print("Non trovato: \(t)"); continue }
+        log("Controllo \(u.lastPathComponent)…")
+        if DownloadChecks.handles(u) { DownloadChecks.analyze(u, ctx) }
+        else { FileChecks.analyzeFile(u, ctx); FileChecks.yara(ctx, roots: [u]) }
+    }
+    Engine.correlate(report)
+    Engine.print(report, min: severityOption("--min", .low), color: isatty(1) == 1 && !flag("--no-color"),
+                 elapsed: Date().timeIntervalSince(t0), hadBaseline: true)
+    if report.findings.filter({ $0.severity >= .low }).isEmpty { print("Nessun problema trovato.") }
+    exit(report.worst == .high ? 2 : report.worst == .medium ? 1 : 0)
+
 case "analyze":
     let yes = flag("--yes")
     let aiMin = severityOption("--ai-min", .medium)
     let settings = aiSettings()
-    guard let report = Engine.loadReport(Engine.lastReport) else { print("Nessun report trovato: esegui prima `macscan scan`."); exit(1) }
+    guard let report = Engine.loadReport(Engine.lastReport) else { print("Nessun report trovato: esegui prima `supertimor scan`."); exit(1) }
     AIAnalyzer.analyze(report, minSeverity: aiMin, settings: settings, assumeYes: yes)
     Engine.save(report, to: Engine.lastReport)
     let analyzed = report.findings.filter { $0.ai != nil }
@@ -137,7 +162,7 @@ case "analyze":
     exit(analyzed.isEmpty ? 1 : 0)
 
 case "version", "--version", "-v":
-    print("macscan \(version)")
+    print("supertimor \(version)")
 
 case "update":
     let only = option("--only").map { Set($0.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }) }
@@ -147,7 +172,7 @@ case "update":
 case "status":
     let db = IntelDB.load()
     print("Cache: \(tildePath(IntelDB.dir.path))")
-    print("Configurazione: \(tildePath(Paths.configFile.path))\(FileManager.default.fileExists(atPath: Paths.configFile.path) ? "" : " (non presente: `macscan config`)")")
+    print("Configurazione: \(tildePath(Paths.configFile.path))\(FileManager.default.fileExists(atPath: Paths.configFile.path) ? "" : " (non presente: `supertimor config`)")")
     for s in Updater.allSources {
         let u = db.meta.updated[s].map { "aggiornata \($0), \(db.meta.counts[s] ?? 0) elementi" } ?? "mai aggiornata"
         let e = db.meta.errors[s].map { " — ultimo errore: \($0)" } ?? ""
@@ -168,7 +193,7 @@ case "quarantine":
     Remediation.list()
 
 case "restore":
-    guard !args.isEmpty else { print("Indica gli ID da ripristinare (vedi `macscan quarantine`) oppure --all"); exit(64) }
+    guard !args.isEmpty else { print("Indica gli ID da ripristinare (vedi `supertimor quarantine`) oppure --all"); exit(64) }
     exit(Remediation.restore(args == ["--all"] ? args : splitIDs(args)))
 
 case "watch":
@@ -199,7 +224,7 @@ case "config":
         try? Config.template.write(to: Paths.configFile, atomically: true, encoding: .utf8)
         chmod(Paths.configFile.path, 0o600)
         print("Creato \(Paths.configFile.path) (leggibile solo da te). Inserisci le chiavi API che vuoi usare")
-        print("(più comodo: app MacScan → Impostazioni):")
+        print("(più comodo: app SuperTimor → Impostazioni):")
     }
     print("""
       abusech_auth_key   → MalwareBazaar, ThreatFox, URLhaus (gratuita: https://auth.abuse.ch)

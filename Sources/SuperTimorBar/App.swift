@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 @main
-struct MacScanBarApp: App {
+struct SuperTimorBarApp: App {
     @StateObject private var store = Store()
     @StateObject private var config = ConfigFile()
 
@@ -16,12 +16,12 @@ struct MacScanBarApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("macscan — Risultati", id: "results") {
+        Window("SuperTimor — Risultati", id: "results") {
             ResultsView().environmentObject(store).environmentObject(config).frame(minWidth: 860, minHeight: 520)
         }
         // Finestra normale invece della scena Settings: in un'app solo-barra-dei-menu
         // SettingsLink spesso non porta la finestra in primo piano.
-        Window("macscan — Impostazioni", id: "settings") {
+        Window("SuperTimor — Impostazioni", id: "settings") {
             SettingsView().environmentObject(store).environmentObject(config)
         }
         .windowResizability(.contentSize)
@@ -58,7 +58,7 @@ struct MenuView: View {
             HStack {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
                 VStack(alignment: .leading) {
-                    Text("macscan").font(.headline)
+                    Text("SuperTimor").font(.headline)
                     Text(statusLine).font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -127,7 +127,7 @@ struct MenuView: View {
         .padding(14)
         .frame(width: 340)
         .onAppear { store.reload() }
-        .alert("macscan", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
+        .alert("SuperTimor", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("OK") { store.alert = nil }
         } message: { Text(store.alert ?? "") }
     }
@@ -203,7 +203,7 @@ struct ResultsView: View {
                  ? "L'analisi avviene sul tuo Mac con Ollama: i dati non escono dal computer."
                  : "Verranno inviati a Claude solo metadati ed estratti delle voci segnalate (rischio medio o alto), con nome utente, email e segreti oscurati. Nessun file intero.")
         }
-        .alert("macscan", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
+        .alert("SuperTimor", isPresented: Binding(get: { store.alert != nil }, set: { if !$0 { store.alert = nil } })) {
             Button("OK") { store.alert = nil }
         } message: { Text(store.alert ?? "") }
         .onAppear { store.reload() }

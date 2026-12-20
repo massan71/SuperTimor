@@ -13,8 +13,8 @@ enum Remediation {
     }
 
     static var quarantineRoot: URL {
-        getuid() == 0 ? URL(fileURLWithPath: "/Library/Application Support/macscan/Quarantine")
-                      : Paths.home.appendingPathComponent("Library/Application Support/macscan/Quarantine")
+        getuid() == 0 ? URL(fileURLWithPath: "/Library/Application Support/supertimor/Quarantine")
+                      : Paths.home.appendingPathComponent("Library/Application Support/supertimor/Quarantine")
     }
     static var manifestURL: URL { quarantineRoot.appendingPathComponent("manifest.json") }
 
@@ -32,7 +32,7 @@ enum Remediation {
 
     static func isProtected(_ path: String) -> String? {
         if protectedPrefixes.contains(where: { path.hasPrefix($0) }) { return "file di sistema protetto" }
-        if path == Bundle.main.executablePath { return "è macscan stesso" }
+        if path == Bundle.main.executablePath { return "è supertimor stesso" }
         if FileManager.default.fileExists(atPath: path), MachO.isMachO(path) || path.hasSuffix(".app"),
            CodeSign.info(path, verify: true).apple { return "firmato da Apple" }
         if path == Paths.home.path || path == "/" || path.hasSuffix("/Downloads") || path.hasSuffix("/Desktop") { return "cartella principale" }
@@ -49,7 +49,7 @@ enum Remediation {
 
     static func remove(ids: [String], minSeverity: Severity, assumeYes: Bool) -> Int32 {
         guard let findings = Engine.loadFindings(Engine.lastReport) else {
-            print("Nessun report trovato: esegui prima `macscan scan`."); return 1
+            print("Nessun report trovato: esegui prima `supertimor scan`."); return 1
         }
         var selected = ids.isEmpty ? findings.filter { $0.severity >= minSeverity } : findings.filter { ids.contains($0.id) }
         // Se una minaccia correlata è selezionata, gli elementi collegati sono già inclusi: evita doppioni.
@@ -99,8 +99,8 @@ enum Remediation {
         }
         saveManifest(manifest)
         print("\n\(removed) elementi messi in quarantena in \(tildePath(quarantineRoot.path)).")
-        if removed > 0 { print("Per ripristinarli: `macscan restore <ID>` (elenco con `macscan quarantine`).") }
-        if needSudo { print("Alcuni elementi richiedono privilegi di amministratore: ripeti con `sudo macscan remove ...`.") }
+        if removed > 0 { print("Per ripristinarli: `supertimor restore <ID>` (elenco con `supertimor quarantine`).") }
+        if needSudo { print("Alcuni elementi richiedono privilegi di amministratore: ripeti con `sudo supertimor remove ...`.") }
         return 0
     }
 

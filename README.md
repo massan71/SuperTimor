@@ -1,4 +1,4 @@
-# macscan
+# SuperTimor
 
 Antimalware gratuito per macOS, scritto in Swift, senza dipendenze esterne.
 Scansiona, valuta con un motore euristico, confronta con firme e IOC pubblici, può chiedere un parere a Claude,
@@ -6,54 +6,86 @@ mette in quarantena (ripristinabile) e sorveglia il Mac in tempo reale.
 
 ## Installazione
 
-Con Homebrew (app nella barra dei menu + comando `macscan`):
+Con Homebrew (app nella barra dei menu + comando `supertimor`):
 
 ```bash
-brew install --cask massan71/tap/macscan
+brew install --cask massan71/tap/supertimor
 ```
 
-Aggiornamento con `brew upgrade --cask macscan`, rimozione con `brew uninstall --cask macscan`
+Aggiornamento con `brew upgrade --cask supertimor`, rimozione con `brew uninstall --cask supertimor`
 (`--zap` cancella anche cache, configurazione, baseline e servizio di monitoraggio).
 
-MacScan ha una firma ad-hoc e non è notarizzato da Apple: la cask rimuove l'attributo di quarantena dopo l'installazione.
+SuperTimor ha una firma ad-hoc e non è notarizzato da Apple: la cask rimuove l'attributo di quarantena dopo l'installazione.
 Requisiti: macOS 14 o successivo, Apple silicon o Intel.
+
+Prima si chiamava **MacScan**: chi l'aveva installato con `brew install --cask massan71/tap/macscan` passa a SuperTimor
+con `brew update && brew upgrade`. Impostazioni, cache, quarantena e monitoraggio vengono spostati da soli
+(`~/.config/macscan` → `~/.config/supertimor` e così via).
+
+## File scaricati
+
+Ogni file appena scaricato in Download o sulla Scrivania viene analizzato prima che tu lo apra
+(con la protezione in tempo reale attiva) e a ogni scansione completa:
+
+- **provenienza**: sito di origine e app che l'ha scaricato (attributo di quarantena e kMDItemWhereFroms),
+  confrontati con gli elenchi di siti malevoli; programmi ricevuti in chat e nomi da software craccato pesano di più;
+- **immagini disco** (.dmg, .iso): montate in sola lettura e senza aprirle, se ne analizza il contenuto;
+- **archivi** (.zip, .tar, .7z…): estratti in una cartella temporanea;
+- **pacchetti** (.pkg): firma e notarizzazione, contenuto e script `preinstall`/`postinstall` (girano come amministratore);
+- **app**: firma e notarizzazione, eseguibile principale che è in realtà uno script, app AppleScript
+  (decompilate con `osadecompile` o segnalate se rese illeggibili), stringhe sospette;
+- **esche**: script `.command` da aprire a mano ed eseguibili nascosti nell'immagine disco, la tecnica con cui
+  gli stealer chiedono di aggirare Gatekeeper.
+
+Per controllare subito un file: `supertimor check ~/Downloads/file.dmg`.
+
+## Regole YARA integrate
+
+Oltre a quelle di Apple (XProtect) e di Elastic, SuperTimor ha regole proprie
+([Sources/supertimor/Rules.swift](Sources/supertimor/Rules.swift)) che descrivono il comportamento degli stealer
+per macOS (AMOS/Atomic, Banshee, Poseidon, Cthulhu, MacSync, Odyssey e simili) invece di firme di singoli campioni:
+finta richiesta della password verificata con `dscl`, raccolta di dati di browser, portachiavi e wallet,
+invio a Telegram o Discord, loader che tolgono la quarantena, AppleScript in base64, `curl | bash` offuscato,
+istruzioni «ClickFix» per incollare comandi nel Terminale, reverse shell e LaunchAgent nascosti.
+Ogni regola richiede più indizi insieme; provate su tutte le app di /Applications, Homebrew e Application Support
+senza falsi positivi. Servono `yara` (`brew install yara`).
 
 ## App nella barra dei menu
 
-MacScan.app mostra uno scudo nella barra dei menu: spunta se è tutto a posto, punto esclamativo per rischi medi,
+SuperTimor.app mostra uno scudo nella barra dei menu: spunta se è tutto a posto, punto esclamativo per rischi medi,
 scudo pieno per rischi alti, una linea di scansione mentre lavora. Dal menu: scansione rapida o completa,
 aggiornamento delle fonti, protezione in tempo reale e la finestra dei risultati (dettagli, VirusTotal,
 quarantena e ripristino, analisi AI).
 
 **Impostazioni** (dal menu): provider e modello AI, chiave di Claude o indirizzo di Ollama, fonti attive e chiavi
-API (abuse.ch, VirusTotal, OTX, NVD). Si salvano da sole in `~/.config/macscan/config.json`, lo stesso file
-usato dal comando `macscan`, leggibile solo dal tuo utente.
+API (abuse.ch, VirusTotal, OTX, NVD). Si salvano da sole in `~/.config/supertimor/config.json`, lo stesso file
+usato dal comando `supertimor`, leggibile solo dal tuo utente.
 
 ## Compilazione
 
 ```bash
-./scripts/build-app.sh        # crea build/MacScan.app (universale) e lo zip di release
+./scripts/build-app.sh        # crea build/SuperTimor.app (universale) e lo zip di release
 ```
 
 Nuova versione (release GitHub + aggiornamento della cask nel tap): `./scripts/release.sh 1.2.0 "note"`.
 L'icona si rigenera con `swift scripts/make-icon.swift`.
 
-Solo il comando: `swift build -c release` e poi `.build/release/macscan`.
+Solo il comando: `swift build -c release` e poi `.build/release/supertimor`.
 
 ## Uso rapido
 
 ```bash
-macscan config          # crea ~/.config/macscan/config.json (più comodo: app → Impostazioni)
-macscan update          # scarica firme, IOC, regole YARA e vulnerabilità nella cache locale
-macscan scan            # scansione completa
-macscan scan --ai       # + analisi AI dei risultati sospetti (chiede conferma prima di inviare)
-macscan remove F12 F15  # ferma, scarica e mette in quarantena gli elementi indicati
-macscan quarantine      # elenco della quarantena
-macscan restore Q…      # ripristina
-macscan watch --install # monitoraggio in tempo reale a ogni accesso
+supertimor config          # crea ~/.config/supertimor/config.json (più comodo: app → Impostazioni)
+supertimor update          # scarica firme, IOC, regole YARA e vulnerabilità nella cache locale
+supertimor scan            # scansione completa
+supertimor scan --ai       # + analisi AI dei risultati sospetti (chiede conferma prima di inviare)
+supertimor remove F12 F15  # ferma, scarica e mette in quarantena gli elementi indicati
+supertimor quarantine      # elenco della quarantena
+supertimor restore Q…      # ripristina
+supertimor watch --install # monitoraggio in tempo reale a ogni accesso
 ```
 
-Per vedere tutto (elementi di login, profili di sistema, LaunchDaemon) esegui `sudo macscan scan`.
+Per vedere tutto (elementi di login, profili di sistema, LaunchDaemon) esegui `sudo supertimor scan`.
 Per leggere i permessi della privacy (TCC) dai al Terminale l'Accesso completo al disco.
 
 ## Cosa controlla
@@ -73,7 +105,7 @@ Per leggere i permessi della privacy (TCC) dai al Terminale l'Accesso completo a
 **Correlazione.** Se lo stesso programma compare in più aree (avvio automatico + processo + rete + privacy…) i punteggi si sommano in una «minaccia correlata».
 **Baseline.** Ogni scansione completa salva lo stato: alla successiva gli elementi nuovi sono marcati `NUOVO`.
 
-## Fonti (`macscan update`)
+## Fonti (`supertimor update`)
 
 | Fonte | Contenuto | Chiave |
 |---|---|---|
@@ -85,36 +117,36 @@ Per leggere i permessi della privacy (TCC) dai al Terminale l'Accesso completo a
 | Elastic protections-artifacts + XProtect di Apple | regole YARA per macOS (serve `brew install yara`) | no |
 | VirusTotal, AlienVault OTX | ricerca degli hash dei soli file segnalati (`scan --online`) | sì, gratuite |
 
-Tutto viene salvato in `~/Library/Caches/macscan/intel`: la scansione funziona anche offline.
+Tutto viene salvato in `~/Library/Caches/supertimor/intel`: la scansione funziona anche offline.
 
 ## Analisi AI (facoltativa)
 
-`macscan scan --ai` invia a Claude (`claude-opus-5-5`, modificabile con `--ai-model`) **solo le voci già segnalate**:
+`supertimor scan --ai` invia a Claude (`claude-opus-5-5`, modificabile con `--ai-model`) **solo le voci già segnalate**:
 metadati, segnali euristici ed estratti di massimo 1500 caratteri, con nome utente, email e segreti oscurati.
 Mostra un'anteprima e chiede conferma. Per ogni voce restituisce verdetto, rischio 0-100, spiegazione e azioni consigliate.
 
 Credenziali: `ant auth login` (accesso alla Claude Console, nessuna chiave da creare) oppure la variabile `ANTHROPIC_API_KEY`.
 L'uso dell'API è a pagamento sull'account della Console.
 
-**In alternativa, Ollama (locale):** `macscan scan --ai --ai-provider ollama --ai-model qwen2.5`.
+**In alternativa, Ollama (locale):** `supertimor scan --ai --ai-provider ollama --ai-model qwen2.5`.
 Usa l'API di Ollama su `http://localhost:11434` (modificabile con `ollama_host` nella configurazione o con `OLLAMA_HOST`).
 I dati non escono dal Mac, quindi non viene chiesta conferma. Se `--ai-model` manca usa il primo modello installato.
 Per risultati affidabili conviene un modello da almeno 7-8 miliardi di parametri (es. `qwen2.5`, `llama3.1`).
-Per renderlo predefinito: app → Impostazioni → Analisi AI, oppure `"ai_provider": "ollama"` in `~/.config/macscan/config.json`.
+Per renderlo predefinito: app → Impostazioni → Analisi AI, oppure `"ai_provider": "ollama"` in `~/.config/supertimor/config.json`.
 
 ## Rimozione
 
-`macscan remove` agisce sull'ultima scansione: termina i processi (verificando che il PID sia ancora lo stesso programma),
-esegue `launchctl bootout` e **sposta** i file in `~/Library/Application Support/macscan/Quarantine` togliendo i permessi di esecuzione.
+`supertimor remove` agisce sull'ultima scansione: termina i processi (verificando che il PID sia ancora lo stesso programma),
+esegue `launchctl bootout` e **sposta** i file in `~/Library/Application Support/supertimor/Quarantine` togliendo i permessi di esecuzione.
 Non cancella nulla, chiede conferma per ogni elemento e rifiuta file di sistema o firmati da Apple.
 Certificati, profili e permessi privacy vanno rimossi a mano: il comando spiega dove.
 
 ## Monitoraggio in tempo reale
 
-`macscan watch` usa FSEvents su LaunchAgents/Daemons, Download, Scrivania, /tmp, /Users/Shared, Application Support e TCC,
+`supertimor watch` usa FSEvents su LaunchAgents/Daemons, Download, Scrivania, /tmp, /Users/Shared, Application Support e TCC,
 e ogni 2 minuti ricontrolla processi e connessioni. Notifica con il Centro notifiche.
 
-**Limite:** senza l'entitlement Endpoint Security di Apple (`com.apple.developer.endpoint-security.client`) macscan
+**Limite:** senza l'entitlement Endpoint Security di Apple (`com.apple.developer.endpoint-security.client`) supertimor
 rileva e segnala subito, ma non può bloccare un programma prima che parta.
 
 ## Codici di uscita

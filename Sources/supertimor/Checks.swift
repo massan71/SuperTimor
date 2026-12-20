@@ -5,6 +5,8 @@ final class ScanContext {
     let report: Report
     let intel: IntelDB
     let deep: Bool
+    /// true quando si analizza il contenuto estratto da un'immagine disco, un archivio o un pacchetto.
+    var insideContainer = false
     init(report: Report, intel: IntelDB, deep: Bool) { self.report = report; self.intel = intel; self.deep = deep }
 }
 
@@ -39,7 +41,7 @@ enum SystemChecks {
             }
         }
 
-        // Aggiornamenti di macOS (fonte: Apple, dalla cache aggiornata con `macscan update`)
+        // Aggiornamenti di macOS (fonte: Apple, dalla cache aggiornata con `supertimor update`)
         let current = Inventory.macOSVersion
         if let a = ctx.intel.apple {
             if let latest = a.latestSameMajor, versionLess(current, latest) {
@@ -95,7 +97,7 @@ enum PersistenceChecks {
         let prog = d["Program"] as? String ?? args.first
         let cmdline = args.isEmpty ? (prog ?? "") : args.joined(separator: " ")
         if label == Watcher.agentLabel, prog == Bundle.main.executablePath {
-            r.add(.info, "persistenza", "Monitoraggio macscan", path: plist.path); return
+            r.add(.info, "persistenza", "Monitoraggio supertimor", path: plist.path); return
         }
 
         if plist.lastPathComponent.hasPrefix(".") { score += 40; reasons.append("il file plist è nascosto") }
@@ -557,7 +559,7 @@ enum AppChecks {
         ctx.report.bump("app", apps.count)
         DispatchQueue.concurrentPerform(iterations: apps.count) { i in
             let a = apps[i]
-            if a.bundleID == "local.macscan.app" { return }   // MacScan stesso
+            if a.bundleID == "local.supertimor.app" || a.bundleID == "local.macscan.app" { return }   // SuperTimor stesso
             let si = CodeSign.info(a.path, verify: true, deep: ctx.deep)
             if let s = si.severity {
                 ctx.report.add(s, "applicazioni", "App con firma problematica: \(a.name)", path: a.path,
@@ -600,6 +602,7 @@ enum FileChecks {
                                          options: [], errorHandler: { _, _ in true }) else { continue }
             for case let u as URL in en {
                 if skipDirs.contains(u.lastPathComponent) || en.level > maxDepth { en.skipDescendants(); continue }
+                if u.pathExtension == "app" && xattrNames(u.path).contains("com.apple.quarantine") { en.skipDescendants(); continue }
                 let rv = try? u.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
                 if rv?.isRegularFile == true && rv?.isSymbolicLink != true { files.append(u) }
             }
@@ -629,7 +632,7 @@ enum FileChecks {
         let fromInternet = xattrs.contains("com.apple.metadata:kMDItemWhereFroms")
         let quarantined = xattrs.contains("com.apple.quarantine")
         let recent = (attrs[.creationDate] as? Date).map { Date().timeIntervalSince($0) < 7 * 86400 } ?? false
-        let loc = suspiciousLocation(path)
+        let loc = ctx.insideContainer ? nil : suspiciousLocation(path)
 
         // Nelle librerie dei pacchetti Python si cercano solo firme note (hash, YARA): il loro codice
         // e la documentazione citano spesso comandi che le euristiche considerano sospetti.
@@ -663,13 +666,22 @@ enum FileChecks {
         }
 
         if let loc { reasons.append(loc) }
-        if fromInternet && !quarantined { score += 25; reasons.append("scaricato da internet ma la quarantena è stata rimossa") }
-        if recent && score >= 30 { score += 10; reasons.append("creato negli ultimi 7 giorni") }
+        if (fromInternet || quarantined) && !ctx.insideContainer { reasons += DownloadOrigin.of(path).details }
+        if fromInternet && !quarantined && !ctx.insideContainer { score += 25; reasons.append("scaricato da internet ma la quarantena è stata rimossa") }
+        if recent && score >= 30 && !ctx.insideContainer { score += 10; reasons.append("creato negli ultimi 7 giorni") }
 
         if let s = Severity.fromScore(score) {
             ctx.report.add(s, "file", "File sospetto: \(url.lastPathComponent)", path: path, details: reasons,
                            score: score, sha256: sha, excerpt: excerpt, target: path)
         }
+    }
+
+    /// File di questo programma (regole, cache, app): contengono per forza le stringhe che cercano le regole.
+    static func isOwnFile(_ path: String) -> Bool {
+        if path.hasPrefix(Paths.cacheDir.path + "/") || path.hasPrefix(Paths.configDir.path + "/") { return true }
+        if let exe = Bundle.main.executablePath, path == exe || path == (exe as NSString).resolvingSymlinksInPath { return true }
+        return path.contains("/SuperTimor.app/") || path.contains("/MacScan.app/")
+            || path.hasSuffix(".yar") || path.hasSuffix(".yara")
     }
 
     static func startsWithShebang(_ path: String) -> Bool {
@@ -678,11 +690,11 @@ enum FileChecks {
         return fh.readData(ofLength: 2) == Data("#!".utf8)
     }
 
-    /// Regole YARA: quelle di XProtect di Apple (sul disco) e quelle scaricate con `macscan update`.
+    /// Regole YARA: quelle di XProtect di Apple (sul disco) e quelle scaricate con `supertimor update`.
     static func yara(_ ctx: ScanContext, roots: [URL]) {
         let which = sh(["which", "yara"]).out.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !which.isEmpty else { ctx.report.note("YARA non installato: `brew install yara` per usare anche le regole YARA"); return }
-        var groups: [(String, [String])] = []
+        var groups: [(String, [String])] = [("integrata", [BuiltinRules.install()])]
         let xp = "/Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Resources/XProtect.yara"
         if FileManager.default.fileExists(atPath: xp) { groups.append(("XProtect (Apple)", [xp])) }
         let elastic = ((try? FileManager.default.contentsOfDirectory(atPath: IntelDB.yaraDir.path)) ?? [])
@@ -698,8 +710,12 @@ enum FileChecks {
                 for line in o.out.split(separator: "\n") {
                     let parts = line.split(separator: " ", maxSplits: 1)
                     guard parts.count == 2 else { continue }
-                    let target = String(parts[1])
-                    ctx.report.add(.high, "yara", "Regola YARA \(src): \(parts[0])", path: target,
+                    let target = String(parts[1]), rule = String(parts[0])
+                    if isOwnFile(target) { continue }
+                    var details: [String] = []
+                    if let d = BuiltinRules.describe(rule), src == "integrata" { details.append(d) }
+                    if !ctx.insideContainer { details += DownloadOrigin.of(target).details }
+                    ctx.report.add(.high, "yara", "Regola YARA \(src): \(rule)", path: target, details: details,
                                    score: 90, sha256: sha256File(target), target: target)
                 }
             }

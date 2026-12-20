@@ -12,7 +12,7 @@ func http(_ url: String, method: String = "GET", headers: [String: String] = [:]
     var req = URLRequest(url: u, timeoutInterval: timeout)
     req.httpMethod = method
     req.httpBody = body
-    req.setValue("macscan/1.0", forHTTPHeaderField: "User-Agent")
+    req.setValue("supertimor/1.2", forHTTPHeaderField: "User-Agent")
     headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
     let sem = DispatchSemaphore(value: 0)
     let box = ResultBox()

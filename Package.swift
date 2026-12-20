@@ -2,19 +2,19 @@
 import PackageDescription
 
 let package = Package(
-    name: "macscan",
+    name: "supertimor",
     platforms: [.macOS(.v14)],
     targets: [
         // Motore e riga di comando
         .executableTarget(
-            name: "macscan",
-            path: "Sources/macscan",
+            name: "supertimor",
+            path: "Sources/supertimor",
             linkerSettings: [.linkedFramework("Security")]
         ),
-        // App nella barra dei menu: usa il comando macscan incluso nel bundle
+        // App nella barra dei menu: usa il comando supertimor incluso nel bundle
         .executableTarget(
-            name: "MacScanBar",
-            path: "Sources/MacScanBar"
+            name: "SuperTimorBar",
+            path: "Sources/SuperTimorBar"
         ),
     ]
 )
