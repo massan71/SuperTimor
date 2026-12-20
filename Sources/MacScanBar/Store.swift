@@ -79,7 +79,23 @@ final class Store: ObservableObject {
     var relevant: [Finding] { findings.filter { $0.severity >= .low }.sorted { ($0.severity, $0.score ?? 0) > ($1.severity, $1.score ?? 0) } }
     func count(_ s: Sev) -> Int { findings.filter { $0.severity == s }.count }
 
-    init() { reload() }
+    init() {
+        reload()
+        restoreWatchIfNeeded()
+    }
+
+    /// Dopo un `brew upgrade` la cask ferma il monitoraggio e brew riapre l'app: se il monitoraggio
+    /// era attivo (file watch-enabled.json scritto da `macscan watch --install`) lo riattiva.
+    func restoreWatchIfNeeded() {
+        let marker = home.appendingPathComponent(".config/macscan/watch-enabled.json")
+        guard FileManager.default.fileExists(atPath: marker.path), let cli else { return }
+        let uid = getuid()
+        Task.detached { [weak self] in
+            let loaded = Store.runSync(["/bin/launchctl", "print", "gui/\(uid)/com.macscan.watch"]).code == 0
+            if !loaded { _ = Store.runSync([cli, "watch", "--restore"]) }
+            await MainActor.run { self?.reload() }
+        }
+    }
 
     func reload() {
         if let d = try? Data(contentsOf: reportURL), let r = try? JSONDecoder().decode(ReportFile.self, from: d) {
