@@ -1,6 +1,6 @@
 import Foundation
 
-let version = "1.1.0"
+let version = "1.1.1"
 
 let usage = """
 macscan — antimalware gratuito per macOS (scansione, euristica, IOC, analisi AI, quarantena, tempo reale)
