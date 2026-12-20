@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${VERSION:-1.1.0}"
 # Binario universale: Apple silicon e Intel
+./scripts/export-rules.sh
 swift build -c release --arch arm64 --arch x86_64
 BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
 APP=build/SuperTimor.app
@@ -26,6 +27,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>local.supertimor.app</string>
+    <key>CFBundleURLSchemes</key><array><string>supertimor</string></array>
+  </dict></array>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST

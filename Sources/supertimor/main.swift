@@ -1,6 +1,6 @@
 import Foundation
 
-let version = "1.2.0"
+let version = "1.3.0"
 
 let usage = """
 supertimor — antimalware gratuito per macOS (scansione, euristica, IOC, analisi AI, quarantena, tempo reale)
@@ -20,10 +20,11 @@ USO
       --ai-model MODELLO   modello (default claude-opus-5-5; con Ollama il primo installato, es. qwen2.5)
       --no-baseline        non aggiornare la baseline
       --no-color
+  supertimor report --html FILE        esporta l'ultimo report in HTML (--from FILE per uno dello storico)
   supertimor check FILE…                  controlla subito file, app o download (dmg, zip, pkg compresi)
   supertimor analyze [--ai-provider P] [--ai-model M] [--ai-min LIVELLO] [--yes]
                                        analisi AI dell'ultima scansione, senza ripeterla
-  supertimor update [--only kev,apple,nvd,osv,malwarebazaar,threatfox,urlhaus,yara]
+  supertimor update [--only kev,apple,nvd,osv,malwarebazaar,threatfox,urlhaus,yara,rules]
                                        scarica firme, IOC e vulnerabilità nella cache locale
   supertimor status                       stato delle fonti e della cache
   supertimor remove [ID…] [--min LIVELLO] [--yes]
@@ -100,7 +101,9 @@ case "scan":
         ("protezioni di sistema", { SystemChecks.run(ctx) }),
         ("elementi di avvio e persistenza", { PersistenceChecks.run(ctx) }),
         ("processi", { ProcessChecks.run(ctx) }),
-        ("rete, DNS, proxy e certificati", { NetworkChecks.run(ctx) }),
+        ("rete, DNS, proxy e certificati", { NetworkChecks.run(ctx); Connections.run(ctx) }),
+        ("comandi eseguiti nel Terminale", { ShellHistory.run(ctx) }),
+        ("cronologia degli eventi", { Timeline.run(ctx) }),
         ("permessi privacy (TCC)", { TCCChecks.run(ctx) }),
         ("estensioni e profili", { ExtensionChecks.run(ctx) }),
         ("estensioni dei browser", { BrowserChecks.run(ctx) }),
@@ -113,6 +116,7 @@ case "scan":
                URL(fileURLWithPath: "/private/var/tmp"), home.appendingPathComponent("Library/Application Support")]
             : paths.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) }
         steps.append(("applicazioni e vulnerabilità", { AppChecks.run(ctx) }))
+        steps.append(("integrità di app e file importanti", { Integrity.run(ctx, save: !noBaseline && paths.isEmpty) }))
         steps.append(("file", { FileChecks.run(ctx, roots: roots, maxDepth: depth) }))
         let dlRoots = paths.isEmpty ? [home.appendingPathComponent("Downloads"), home.appendingPathComponent("Desktop")] : roots
         steps.append(("file scaricati (immagini disco, archivi, pacchetti, app)", { DownloadChecks.run(ctx, roots: dlRoots) }))
@@ -125,6 +129,7 @@ case "scan":
     if ai { AIAnalyzer.analyze(report, minSeverity: aiMin, settings: aiSet, assumeYes: aiYes) }
 
     Engine.save(report, to: Engine.lastReport)
+    if paths.isEmpty { History.archive(report) }
     if let j = jsonOut { Engine.save(report, to: URL(fileURLWithPath: (j as NSString).expandingTildeInPath)); print("Report JSON: \(j)") }
     Engine.print(report, min: minSev, color: isatty(1) == 1 && !noColor, elapsed: Date().timeIntervalSince(t0), hadBaseline: hadBaseline || noBaseline || quick || !paths.isEmpty)
     exit(report.worst == .high ? 2 : report.worst == .medium ? 1 : 0)
@@ -148,6 +153,20 @@ case "check":
                  elapsed: Date().timeIntervalSince(t0), hadBaseline: true)
     if report.findings.filter({ $0.severity >= .low }).isEmpty { print("Nessun problema trovato.") }
     exit(report.worst == .high ? 2 : report.worst == .medium ? 1 : 0)
+
+case "report":
+    // Esporta l'ultimo report (o quello indicato con --from) in HTML.
+    guard let out = option("--html") else { print("Uso: supertimor report --html FILE [--from report.json] [--min LIVELLO]"); exit(64) }
+    let src = option("--from").map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? Engine.lastReport
+    guard let report = Engine.loadReport(src) else { print("Nessun report trovato: esegui prima `supertimor scan`."); exit(1) }
+    struct Gen: Decodable { let generato: String }
+    let gen = (try? Data(contentsOf: src)).flatMap { try? JSONDecoder().decode(Gen.self, from: $0).generato } ?? isoNow()
+    let shown = ISO8601DateFormatter().date(from: gen).map { DateFormatter.localizedString(from: $0, dateStyle: .long, timeStyle: .short) } ?? gen
+    let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
+    do {
+        try HTMLExport.render(report, generated: shown, min: severityOption("--min", .low)).write(to: url, atomically: true, encoding: .utf8)
+        print("Report salvato in \(url.path)")
+    } catch { print("Impossibile salvare il report: \(error.localizedDescription)"); exit(1) }
 
 case "analyze":
     let yes = flag("--yes")

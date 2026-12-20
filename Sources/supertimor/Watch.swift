@@ -20,6 +20,9 @@ final class Watcher {
     private var stream: FSEventStreamRef?
     private var primed = false
     private var analyzedDownloads = Set<String>()
+    private var historyOffsets: [String: UInt64] = [:]
+    private var reportedChains = Set<String>()
+    let beacons = BeaconTracker()
 
     let watchedDirs: [String] = [
         Paths.home.appendingPathComponent("Library/LaunchAgents").path,
@@ -68,6 +71,9 @@ final class Watcher {
         timer.schedule(deadline: .now() + 5, repeating: 120)
         timer.setEventHandler { [weak self] in self?.periodic() }
         timer.resume()
+
+        // Cronologie del Terminale: si parte dalla fine, contano solo i comandi nuovi.
+        for f in ShellHistory.files { historyOffsets[f.path] = ShellHistory.read(f).end }
 
         signal(SIGINT) { _ in Swift.print("\nMonitoraggio terminato."); exit(0) }
         dispatchMain()
@@ -120,7 +126,14 @@ final class Watcher {
         let ctx = ScanContext(report: report, intel: intel, deep: false)
         ProcessChecks.run(ctx)
         NetworkChecks.run(ctx)
+        beacons.sample(ctx)
         report.update { $0.removeAll { $0.severity < .medium } }
+        // Comandi nuovi nel Terminale (anche quelli a basso rischio finiscono nella cronologia).
+        for f in ShellHistory.files {
+            let r = ShellHistory.read(f, from: historyOffsets[f.path] ?? 0)
+            historyOffsets[f.path] = r.end
+            for c in r.commands { ShellHistory.report(c, ctx, live: true) }
+        }
         if !primed {
             // Primo passaggio: memorizza ciò che c'è già, segnala solo le novità successive.
             primed = true
@@ -133,8 +146,17 @@ final class Watcher {
 
     private func emit(_ report: Report) {
         Engine.correlate(report)
-        let fresh = report.findings.filter { $0.severity >= .low && seen.insert($0.baselineKey).inserted }
+        var fresh = report.findings.filter { $0.severity >= .low && seen.insert($0.baselineKey).inserted }
         guard !fresh.isEmpty else { return }
+        // Cronologia: ogni novità diventa un evento; una sequenza di eventi in fasi diverse diventa una minaccia.
+        for f in fresh { if let e = Timeline.event(for: f) { Timeline.record(e) } }
+        for c in Timeline.chains(in: Timeline.load(since: Date().addingTimeInterval(-Timeline.window * 2))) {
+            let key = "\(c.events[0].date.timeIntervalSince1970)|\(c.events[0].path)|\(c.stages.count)"
+            guard reportedChains.insert(key).inserted else { continue }
+            let (sev, title, details, score, path) = Timeline.finding(c)
+            report.add(sev, "catena", title, path: path, details: details, score: score)
+            if let f = report.findings.last { fresh.append(f) }
+        }
         if useAI, fresh.contains(where: { $0.severity >= .medium }) {
             AIAnalyzer.analyze(report, minSeverity: .medium, settings: ai, assumeYes: true, maxItems: 10)
         }
@@ -155,7 +177,26 @@ final class Watcher {
         let msg = esc(String((f.category == "download" ? "Non aprire «\(name)»: \(f.details.first { !$0.hasPrefix("scaricato") } ?? f.title)"
                                                        : "\(f.title) — \(name)").prefix(200)))
         let title = f.category == "download" ? "Download pericoloso (rischio \(f.severity.label))" : "rischio \(f.severity.label)"
+        // Con l'app installata la notifica la mostra SuperTimor.app (con la sua icona); altrimenti osascript.
+        if let app = Watcher.appBundle() {
+            var c = URLComponents(); c.scheme = "supertimor"; c.host = "notify"
+            c.queryItems = [.init(name: "title", value: "SuperTimor: \(title)"),
+                            .init(name: "body", value: String((f.category == "download" ? "Non aprire «\(name)»: \(f.details.first { !$0.hasPrefix("scaricato") } ?? f.title)" : "\(f.title) — \(name)").prefix(240))),
+                            .init(name: "id", value: f.baselineKey), .init(name: "level", value: f.severity == .high ? "high" : "medium")]
+            if let url = c.url?.absoluteString, sh(["open", "-g", "-a", app, url]).code == 0 { return }
+        }
         sh(["osascript", "-e", "display notification \"\(msg)\" with title \"SuperTimor: \(esc(title))\" sound name \"Basso\""])
+    }
+
+    /// SuperTimor.app che contiene questo comando, oppure quella in /Applications.
+    static func appBundle() -> String? {
+        if let exe = Bundle.main.executablePath.map({ ($0 as NSString).resolvingSymlinksInPath }),
+           let r = exe.range(of: ".app/Contents/") {
+            return String(exe[..<r.lowerBound]) + ".app"
+        }
+        for p in ["/Applications/SuperTimor.app", Paths.home.appendingPathComponent("Applications/SuperTimor.app").path]
+        where FileManager.default.fileExists(atPath: p) { return p }
+        return nil
     }
 
     private func out(_ s: String) {

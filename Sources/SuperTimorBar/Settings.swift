@@ -14,6 +14,8 @@ final class ConfigFile: ObservableObject {
         ("threatfox", "ThreatFox", "server di comando e controllo · chiave abuse.ch"),
         ("urlhaus", "URLhaus", "siti che distribuiscono malware · chiave abuse.ch"),
         ("yara", "Regole YARA", "Elastic protections-artifacts"),
+        ("rules", "Regole SuperTimor", "regole per gli stealer aggiornate da GitHub"),
+        ("rdap", "Età dei domini (RDAP)", "invia a rdap.org solo il nome del sito di provenienza dei download"),
     ]
     static let defaultTags = ["macOS", "AMOS", "AtomicStealer", "Poseidon", "Banshee", "Cthulhu", "MacSync", "Odyssey"]
 

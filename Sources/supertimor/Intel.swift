@@ -12,7 +12,7 @@ func http(_ url: String, method: String = "GET", headers: [String: String] = [:]
     var req = URLRequest(url: u, timeoutInterval: timeout)
     req.httpMethod = method
     req.httpBody = body
-    req.setValue("supertimor/1.2", forHTTPHeaderField: "User-Agent")
+    req.setValue("supertimor/\(version)", forHTTPHeaderField: "User-Agent")
     headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
     let sem = DispatchSemaphore(value: 0)
     let box = ResultBox()
@@ -177,7 +177,7 @@ final class IntelDB {
 // MARK: - Aggiornamento delle fonti
 
 enum Updater {
-    static let allSources = ["kev", "apple", "nvd", "osv", "malwarebazaar", "threatfox", "urlhaus", "yara"]
+    static let allSources = ["kev", "apple", "nvd", "osv", "malwarebazaar", "threatfox", "urlhaus", "yara", "rules"]
 
     static func run(config: Config, only: Set<String>?) {
         Paths.ensure(IntelDB.dir)
@@ -202,6 +202,7 @@ enum Updater {
             case "threatfox": result = updateThreatFox(key: config.abusech_auth_key, domains: &domains, ips: &ips)
             case "urlhaus": result = updateURLhaus(key: config.abusech_auth_key, domains: &domains, ips: &ips)
             case "yara": result = updateYARA()
+            case "rules": result = BuiltinRules.update()
             default: continue
             }
             switch result {

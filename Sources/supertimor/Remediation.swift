@@ -42,6 +42,8 @@ enum Remediation {
     static let manualOnly: [String: String] = [
         "certificati": "Apri Accesso Portachiavi, cerca il certificato e cancellalo (o imposta «Non fidarti mai»).",
         "profili": "Impostazioni di Sistema > Generali > Gestione dispositivi > seleziona il profilo > «−».",
+        "terminale": "È un comando già eseguito: se non l'hai lanciato tu, cambia le password da un altro dispositivo, controlla i risultati collegati e valuta di reinstallare macOS.",
+        "catena": "Metti in quarantena gli elementi elencati nella sequenza (download, programmi, avvio automatico), poi cambia le password da un altro dispositivo.",
         "privacy": "Impostazioni di Sistema > Privacy e sicurezza > revoca il permesso all'app indicata.",
         "vulnerabilità": "Aggiorna il software indicato all'ultima versione.",
         "sistema": "Ripristina l'impostazione di sicurezza indicata.",

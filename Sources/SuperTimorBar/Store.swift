@@ -29,7 +29,7 @@ struct Finding: Codable, Identifiable, Hashable {
     let plist: String?
     let target: String?
 
-    static let manualCategories: Set<String> = ["certificati", "profili", "privacy", "vulnerabilità", "sistema"]
+    static let manualCategories: Set<String> = ["certificati", "profili", "privacy", "vulnerabilità", "sistema", "terminale", "catena"]
     var removable: Bool { !Finding.manualCategories.contains(category) && (plist != nil || target != nil || pids?.isEmpty == false) }
 }
 

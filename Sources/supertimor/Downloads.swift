@@ -189,8 +189,9 @@ enum DownloadChecks {
                            details: origin.details + ["sha256 \(sha)"], score: 100, sha256: sha, target: path)
             return
         }
-        for h in origin.hosts {
+        for h in Set(origin.hosts) {
             if let d = ctx.intel.domains[h] { score += 70; reasons.append("il sito di provenienza \(h) è nell'elenco delle minacce: \(d)") }
+            else if let (s, r) = DomainAge.assess(h) { score += s; reasons.append(r) }
         }
         if let a = origin.agent?.lowercased(), ["telegram", "discord", "whatsapp", "signal", "slack", "skype", "messages"].contains(where: a.contains),
            ext == "dmg" || ext == "pkg" || ext == "app" || ext == "zip" {

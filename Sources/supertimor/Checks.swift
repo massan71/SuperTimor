@@ -702,6 +702,7 @@ enum FileChecks {
         if !elastic.isEmpty { groups.append(("Elastic", elastic)) }
         var failed = 0
         var rulesUsed = 0
+        let remoteDesc = BuiltinRules.remoteDescriptions()
         for (src, files) in groups {
             for root in roots where FileManager.default.fileExists(atPath: root.path) {
                 // yara 4.x accetta più file di regole in un'unica esecuzione.
@@ -713,7 +714,7 @@ enum FileChecks {
                     let target = String(parts[1]), rule = String(parts[0])
                     if isOwnFile(target) { continue }
                     var details: [String] = []
-                    if let d = BuiltinRules.describe(rule), src == "integrata" { details.append(d) }
+                    if src == "integrata", let d = BuiltinRules.describe(rule) ?? remoteDesc[rule] { details.append(d) }
                     if !ctx.insideContainer { details += DownloadOrigin.of(target).details }
                     ctx.report.add(.high, "yara", "Regola YARA \(src): \(rule)", path: target, details: details,
                                    score: 90, sha256: sha256File(target), target: target)

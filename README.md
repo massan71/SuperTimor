@@ -51,12 +51,36 @@ istruzioni «ClickFix» per incollare comandi nel Terminale, reverse shell e Lau
 Ogni regola richiede più indizi insieme; provate su tutte le app di /Applications, Homebrew e Application Support
 senza falsi positivi. Servono `yara` (`brew install yara`).
 
+Le regole si aggiornano con `supertimor update` (fonte `rules`): scarica [rules/supertimor.yar](rules/supertimor.yar)
+da questo repository, lo verifica con `yarac` e lo usa solo se ha un numero di versione più alto di quelle incluse.
+
+## Rilevamenti avanzati
+
+- **Comandi incollati nel Terminale (ClickFix)**: legge la cronologia di zsh, bash e fish e segnala `curl | sh`
+  da siti sconosciuti, comandi nascosti in base64, finte richieste di password con `osascript`, verifica della
+  password con `dscl`, reverse shell, programmi scaricati in cartelle temporanee, Gatekeeper o SIP disattivati.
+  Gli installer noti (Homebrew, rustup, nvm…) e i comandi verso la rete locale sono ignorati. Con la protezione
+  in tempo reale i comandi nuovi sono controllati ogni 2 minuti.
+- **Cronologia e catene di infezione**: ogni evento sospetto (download, quarantena rimossa, nuovo programma,
+  avvio automatico, comando, contatti di rete) finisce in una cronologia. Se in poche ore si susseguono più fasi
+  (entrata → esecuzione → persistenza → comando e controllo), SuperTimor lo segnala come una sola minaccia «catena».
+- **Rete**: programmi senza firma affidabile collegati a internet; contatti ripetuti verso lo stesso server
+  (beaconing, nel monitoraggio in tempo reale); siti di provenienza dei download registrati da pochi giorni,
+  tramite RDAP (fonte `rdap`, invia a rdap.org solo il nome del dominio).
+- **Integrità**: un'impronta di ogni app (hash del codice firmato, sviluppatore, versione) e dei file importanti
+  (`/etc/hosts`, profili della shell, `authorized_keys`, PAM, sudoers, SSH). Segnala un'app con codice diverso
+  ma stessa versione, un cambio di sviluppatore o un file modificato dall'ultima scansione.
+- **Storico**: ogni scansione completa viene conservata (le ultime 60). Nell'app, la scheda «Storico» mostra il
+  grafico del rischio nel tempo, cosa è comparso o è stato risolto dall'ultima scansione e la cronologia degli
+  eventi. Il report si esporta in HTML o PDF dall'app, o con `supertimor report --html report.html`.
+
 ## App nella barra dei menu
 
 SuperTimor.app mostra uno scudo nella barra dei menu: spunta se è tutto a posto, punto esclamativo per rischi medi,
 scudo pieno per rischi alti, una linea di scansione mentre lavora. Dal menu: scansione rapida o completa,
 aggiornamento delle fonti, protezione in tempo reale e la finestra dei risultati (dettagli, VirusTotal,
-quarantena e ripristino, analisi AI).
+quarantena e ripristino, analisi AI, storico ed esportazione). Le notifiche della protezione in tempo reale
+arrivano dall'app, con la sua icona: la prima volta macOS chiede il permesso di mostrarle.
 
 **Impostazioni** (dal menu): provider e modello AI, chiave di Claude o indirizzo di Ollama, fonti attive e chiavi
 API (abuse.ch, VirusTotal, OTX, NVD). Si salvano da sole in `~/.config/supertimor/config.json`, lo stesso file

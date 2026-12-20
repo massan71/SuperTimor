@@ -3,6 +3,7 @@ import AppKit
 
 @main
 struct SuperTimorBarApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var store = Store()
     @StateObject private var config = ConfigFile()
 
@@ -10,9 +11,7 @@ struct SuperTimorBarApp: App {
         MenuBarExtra {
             MenuView().environmentObject(store)
         } label: {
-            Image(nsImage: MenuIcon.image(store.running != nil ? .scanning
-                  : store.worst >= .high ? .danger
-                  : store.worst >= .medium ? .warning : .ok))
+            MenuBarLabel(store: store, delegate: delegate)
         }
         .menuBarExtraStyle(.window)
 
@@ -174,13 +173,15 @@ struct ResultsView: View {
             Picker("", selection: $tab) {
                 Text("Risultati (\(store.relevant.count))").tag(0)
                 Text("Quarantena (\(store.quarantine.count))").tag(1)
+                Text("Storico").tag(3)
                 Text("Note").tag(2)
             }
-            .pickerStyle(.segmented).labelsHidden().padding(10).frame(maxWidth: 460)
+            .pickerStyle(.segmented).labelsHidden().padding(10).frame(maxWidth: 560)
 
             switch tab {
             case 0: results
             case 1: QuarantineView()
+            case 3: HistoryView()
             default: notesView
             }
         }
@@ -194,6 +195,11 @@ struct ResultsView: View {
                     .disabled(store.running != nil)
                 Button { confirmAI = true } label: { Label("Analizza con AI", systemImage: "sparkles") }
                     .disabled(store.running != nil || store.findings.isEmpty)
+                Menu {
+                    Button("Esporta report in HTML…") { store.export(pdf: false) }
+                    Button("Esporta report in PDF…") { store.export(pdf: true) }
+                } label: { Label("Esporta", systemImage: "square.and.arrow.up") }
+                    .disabled(store.findings.isEmpty && store.generated == nil)
             }
         }
         .confirmationDialog("Analizzare i risultati con l'AI?", isPresented: $confirmAI) {
