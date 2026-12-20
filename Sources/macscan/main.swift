@@ -173,6 +173,7 @@ case "restore":
 
 case "watch":
     if flag("--uninstall") { exit(Watcher.uninstall()) }
+    if flag("--restore") { exit(Watcher.restore()) }
     let install = flag("--install")
     let ai = flag("--ai")
     let notifyArg = option("--notify")

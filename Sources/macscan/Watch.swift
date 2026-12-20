@@ -170,14 +170,27 @@ final class Watcher {
               (try? data.write(to: agentPlist)) != nil else { print("Impossibile scrivere \(agentPlist.path)"); return 1 }
         sh(["launchctl", "bootout", "gui/\(getuid())", agentPlist.path])
         let o = sh(["launchctl", "bootstrap", "gui/\(getuid())", agentPlist.path])
+        // Ricorda che il monitoraggio è attivo: `watch --restore` lo riattiva dopo un aggiornamento con brew.
+        Paths.ensure(Paths.configDir)
+        if let d = try? JSONEncoder().encode(args) { try? d.write(to: enabledMarker) }
         print(o.code == 0 ? "Monitoraggio installato: parte a ogni accesso. Log: \(tildePath(logFile.path))"
                           : "Plist scritto ma avvio non riuscito: \(o.err)")
         return o.code
     }
 
+    static let enabledMarker = Paths.configDir.appendingPathComponent("watch-enabled.json")
+
+    /// Riattiva il monitoraggio se era attivo (usato dalla cask di Homebrew dopo un aggiornamento).
+    static func restore() -> Int32 {
+        guard let d = try? Data(contentsOf: enabledMarker) else { return 0 }
+        let args = (try? JSONDecoder().decode([String].self, from: d)) ?? []
+        return install(args: args)
+    }
+
     static func uninstall() -> Int32 {
         sh(["launchctl", "bootout", "gui/\(getuid())", agentPlist.path])
         try? FileManager.default.removeItem(at: agentPlist)
+        try? FileManager.default.removeItem(at: enabledMarker)
         print("Monitoraggio disinstallato.")
         return 0
     }
