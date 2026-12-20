@@ -18,9 +18,12 @@ struct MacScanBarApp: App {
         Window("macscan — Risultati", id: "results") {
             ResultsView().environmentObject(store).frame(minWidth: 860, minHeight: 520)
         }
-        Settings {
+        // Finestra normale invece della scena Settings: in un'app solo-barra-dei-menu
+        // SettingsLink spesso non porta la finestra in primo piano.
+        Window("macscan — Impostazioni", id: "settings") {
             SettingsView().environmentObject(store)
         }
+        .windowResizability(.contentSize)
     }
 }
 
@@ -100,7 +103,7 @@ struct MenuView: View {
                 Divider()
                 Text("Da controllare").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 ForEach(Array(top)) { f in
-                    Button { open() } label: {
+                    Button { open("results") } label: {
                         HStack {
                             Image(systemName: f.severity.symbol).foregroundStyle(f.severity.color)
                             Text(f.title).lineLimit(1).truncationMode(.middle)
@@ -113,9 +116,9 @@ struct MenuView: View {
 
             Divider()
             HStack {
-                Button("Apri risultati") { open() }
+                Button("Apri risultati") { open("results") }
                 Spacer()
-                SettingsLink { Text("Impostazioni") }
+                Button("Impostazioni") { open("settings") }
                 Button("Esci") { NSApp.terminate(nil) }
             }
             .buttonStyle(.borderless)
@@ -134,9 +137,15 @@ struct MenuView: View {
         return "Ultima scansione \(f.localizedString(for: d, relativeTo: Date()))"
     }
 
-    func open() {
-        openWindow(id: "results")
+    func open(_ id: String) {
+        // Prima attiva l'app (che non ha icona nel Dock), poi apre la finestra e la porta davanti.
         NSApp.activate(ignoringOtherApps: true)
+        openWindow(id: id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            NSApp.windows.first { $0.identifier?.rawValue.contains(id) == true || $0.title.contains(id == "settings" ? "Impostazioni" : "Risultati") }?
+                .makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 # Compila macscan e crea MacScan.app (app nella barra dei menu con il comando incluso).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.0.1}"
 # Binario universale: Apple silicon e Intel
 swift build -c release --arch arm64 --arch x86_64
 BIN="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
