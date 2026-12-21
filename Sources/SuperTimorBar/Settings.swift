@@ -33,6 +33,8 @@ final class ConfigFile: ObservableObject {
     @Published var ollamaHost = "http://localhost:11434" { didSet { changed() } }
     @Published var tags = "" { didSet { changed() } }
     @Published var disabled: Set<String> = [] { didSet { changed() } }
+    /// Quarantena automatica dei download ad alto rischio (letta dal monitoraggio a ogni controllo).
+    @Published var autoQuarantine = false { didSet { changed() } }
     @Published var savedAt: Date?
     @Published var error: String?
 
@@ -51,6 +53,7 @@ final class ConfigFile: ObservableObject {
         ollamaHost = str("ollama_host").isEmpty ? "http://localhost:11434" : str("ollama_host")
         tags = ((raw["malwarebazaar_tags"] as? [String]) ?? Self.defaultTags).joined(separator: ", ")
         disabled = Set(raw["disabled_sources"] as? [String] ?? [])
+        autoQuarantine = raw["auto_quarantine"] as? Bool ?? false
         // Migra le scelte AI salvate dalla versione 1.0 nelle preferenze dell'app.
         let d = UserDefaults.standard
         if raw["ai_provider"] == nil, let p = d.string(forKey: "aiProvider") { aiProvider = p }
@@ -78,6 +81,7 @@ final class ConfigFile: ObservableObject {
         put("nvd_api_key", nvd); put("anthropic_api_key", anthropic)
         put("ai_provider", aiProvider); put("ai_model", aiModel); put("ollama_host", ollamaHost)
         raw["malwarebazaar_tags"] = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        raw["auto_quarantine"] = autoQuarantine
         raw["disabled_sources"] = Self.sources.map(\.id).filter { disabled.contains($0) }
         do {
             let fm = FileManager.default
@@ -118,6 +122,14 @@ struct SettingsView: View {
                 Toggle("Protezione in tempo reale", isOn: Binding(get: { store.watchRunning }, set: { store.setWatch($0) }))
                     .disabled(store.running != nil)
                 Text("Controlla in continuo le cartelle di avvio automatico, Download e Applicazioni, e ogni 2 minuti processi e connessioni. Avvisa con una notifica.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Download") {
+                Toggle("Metti in quarantena i download ad alto rischio", isOn: $config.autoQuarantine)
+                    .disabled(!store.watchRunning && !config.autoQuarantine)
+                Text(store.watchRunning
+                     ? "Appena un file in Download o sulla Scrivania risulta a rischio ALTO viene spostato in quarantena, prima che tu lo apra. Nulla viene cancellato: puoi ripristinarlo dalla notifica o dalla scheda Quarantena, e da quel momento non verrà più spostato."
+                     : "Funziona solo con la protezione in tempo reale attiva.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Informazioni") {

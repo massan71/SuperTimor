@@ -226,3 +226,5 @@ func sha256File(_ path: String, maxSize: Int = 300 * 1024 * 1024) -> String? {
     }
     return h.finalize().map { String(format: "%02x", $0) }.joined()
 }
+
+func sha256Hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }

@@ -3,7 +3,7 @@ import CoreServices
 
 /// Monitoraggio in tempo reale con FSEvents: analizza subito i file nuovi o modificati nei punti
 /// più usati dal malware e controlla periodicamente processi e connessioni.
-/// Rileva e notifica; non può bloccare l'esecuzione (servirebbe l'entitlement Endpoint Security).
+/// Rileva, notifica e, se attivato nelle impostazioni, mette in quarantena i download ad alto rischio; non può bloccare l'esecuzione (servirebbe l'entitlement Endpoint Security).
 final class Watcher {
     static var shared: Watcher?
     static let agentLabel = "com.supertimor.watch"
@@ -146,10 +146,12 @@ final class Watcher {
 
     private func emit(_ report: Report) {
         Engine.correlate(report)
+        let quarantined = autoQuarantine(report)
         var fresh = report.findings.filter { $0.severity >= .low && seen.insert($0.baselineKey).inserted }
         guard !fresh.isEmpty else { return }
         // Cronologia: ogni novità diventa un evento; una sequenza di eventi in fasi diverse diventa una minaccia.
-        for f in fresh { if let e = Timeline.event(for: f) { Timeline.record(e) } }
+        // Un file già in quarantena non può proseguire l'infezione: resta nell'elenco della quarantena.
+        for f in fresh where f.target.flatMap({ quarantined[$0] }) == nil { if let e = Timeline.event(for: f) { Timeline.record(e) } }
         for c in Timeline.chains(in: Timeline.load(since: Date().addingTimeInterval(-Timeline.window * 2))) {
             let key = "\(c.events[0].date.timeIntervalSince1970)|\(c.events[0].path)|\(c.stages.count)"
             guard reportedChains.insert(key).inserted else { continue }
@@ -161,14 +163,56 @@ final class Watcher {
             AIAnalyzer.analyze(report, minSeverity: .medium, settings: ai, assumeYes: true, maxItems: 10)
         }
         let byId = Dictionary(report.findings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var announced = Set<String>()
         for f0 in fresh {
             let f = byId[f0.id] ?? f0
             out("[\(f.severity.label)] \(f.title) — \(tildePath(f.path))")
             f.details.prefix(6).forEach { out("    - \($0)") }
             if let ai = f.ai { out("    ✦ AI: \(ai.verdict) (\(ai.risk)/100): \(ai.explanation)") }
-            if f.severity >= minNotify { notify(f) }
+            if let e = f.target.flatMap({ quarantined[$0] }) {
+                // Una sola notifica per file, anche se più controlli lo hanno segnalato.
+                if announced.insert(e.id).inserted {
+                    out("    → messo in quarantena (\(e.id)); per ripristinarlo: supertimor restore \(e.id)")
+                    notifyQuarantined(e)
+                }
+            } else if f.severity >= minNotify { notify(f) }
         }
         Engine.save(report, to: Paths.cacheDir.appendingPathComponent("watch-last.json"))
+    }
+
+    /// Sposta in quarantena i download ad alto rischio, prima di tutto il resto (l'analisi AI può essere lenta).
+    private func autoQuarantine(_ report: Report) -> [String: Remediation.Entry] {
+        guard AutoQuarantine.enabled else { return [:] }
+        var done: [String: Remediation.Entry] = [:]
+        var allowed = Set<String>()
+        let allowlist = Allowlist.load()
+        for f in report.findings where AutoQuarantine.eligible(f) {
+            guard let t = f.target, done[t] == nil, !allowed.contains(t) else { continue }
+            if !allowlist.isEmpty, let fp = Allowlist.fingerprint(t), allowlist[fp] != nil { allowed.insert(t); continue }
+            if let why = Remediation.isProtected(t) { out("Non metto in quarantena \(tildePath(t)): \(why)."); continue }
+            let detail = f.details.first { !$0.hasPrefix("scaricato") }
+            switch Remediation.quarantine(t, reason: f.title + (detail.map { " — \($0)" } ?? "")) {
+            case .ok(let e): done[t] = e
+            case .denied: out("Quarantena automatica non riuscita per \(tildePath(t)): permesso negato")
+            case .failed(let m): out("Quarantena automatica non riuscita per \(tildePath(t)): \(m)")
+            }
+        }
+        // I file ripristinati dall'utente non vengono più segnalati dal monitoraggio.
+        if !allowed.isEmpty { report.update { $0.removeAll { f in f.target.map(allowed.contains) == true } } }
+        // Se lo stesso file viene scaricato di nuovo va ricontrollato e segnalato da capo.
+        for t in done.keys {
+            analyzedDownloads = analyzedDownloads.filter { !$0.hasPrefix(t + "|") }
+            for f in report.findings where f.target == t { seen.remove(f.baselineKey) }
+        }
+        return done
+    }
+
+    /// La notifica porta solo l'ID: l'app legge il resto dal registro della quarantena.
+    private func notifyQuarantined(_ e: Remediation.Entry) {
+        if let app = Watcher.appBundle(), sh(["open", "-g", "-a", app, "supertimor://quarantined?id=\(e.id)"]).code == 0 { return }
+        func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+        let name = (e.original as NSString).lastPathComponent
+        sh(["osascript", "-e", "display notification \"\(esc("«\(name)» è in quarantena. Per ripristinarlo: supertimor restore \(e.id)"))\" with title \"SuperTimor: download pericoloso bloccato\" sound name \"Basso\""])
     }
 
     private func notify(_ f: Finding) {

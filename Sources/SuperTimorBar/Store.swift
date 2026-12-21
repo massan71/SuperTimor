@@ -68,7 +68,16 @@ final class Store: ObservableObject {
     var manifestURL: URL { home.appendingPathComponent("Library/Application Support/supertimor/Quarantine/manifest.json") }
 
     /// Il comando supertimor: prima quello incluso nell'app, poi quelli installati.
-    var cli: String? {
+    var cli: String? { Store.findCLI() }
+
+    nonisolated static func quarantineEntry(_ id: String) -> QEntry? {
+        let u = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/supertimor/Quarantine/manifest.json")
+        return (try? Data(contentsOf: u)).flatMap { try? JSONDecoder().decode([QEntry].self, from: $0) }?.first { $0.id == id }
+    }
+
+    nonisolated static func findCLI() -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
         var candidates: [String] = []
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("supertimor").path { candidates.append(bundled) }
         candidates += [home.appendingPathComponent(".local/bin/supertimor").path, "/usr/local/bin/supertimor", "/opt/homebrew/bin/supertimor"]

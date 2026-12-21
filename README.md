@@ -40,6 +40,17 @@ Ogni file appena scaricato in Download o sulla Scrivania viene analizzato prima 
 
 Per controllare subito un file: `supertimor check ~/Downloads/file.dmg`.
 
+### Quarantena automatica (facoltativa)
+
+In Impostazioni → Generale puoi attivare «Metti in quarantena i download ad alto rischio» (`"auto_quarantine": true`
+in `config.json`). Con la protezione in tempo reale attiva, un file in Download o sulla Scrivania che risulta a
+rischio ALTO viene spostato in quarantena pochi secondi dopo il suo arrivo. Vale per immagini disco, archivi,
+pacchetti e app, e per script e programmi che macOS ha segnato come scaricati da internet.
+
+Nulla viene cancellato: il file si ripristina dal pulsante della notifica, dalla scheda Quarantena o con
+`supertimor restore ID`. Da quel momento è consentito (`~/.config/supertimor/allowed.json`, riconosciuto dal
+contenuto): un file diverso con lo stesso nome viene controllato di nuovo. Non ferma un programma già in esecuzione.
+
 ## Regole YARA integrate
 
 Oltre a quelle di Apple (XProtect) e di Elastic, SuperTimor ha regole proprie

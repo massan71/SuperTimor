@@ -126,6 +126,8 @@ struct Config: Codable {
     var malwarebazaar_tags: [String]?
     /// Fonti disattivate (es. ["nvd", "osv"]).
     var disabled_sources: [String]?
+    /// Il monitoraggio sposta da solo in quarantena i download ad alto rischio (predefinito: no).
+    var auto_quarantine: Bool?
 
     static func load() -> Config {
         var c = (try? Data(contentsOf: Paths.configFile)).flatMap { try? JSONDecoder().decode(Config.self, from: $0) } ?? Config()
@@ -151,7 +153,8 @@ struct Config: Codable {
       "ai_model": "",
       "ollama_host": "http://localhost:11434",
       "malwarebazaar_tags": ["macOS", "AMOS", "AtomicStealer", "Poseidon", "Banshee", "Cthulhu", "MacSync", "Odyssey"],
-      "disabled_sources": []
+      "disabled_sources": [],
+      "auto_quarantine": false
     }
     """
 }

@@ -27,6 +27,18 @@ enum Remediation {
         try? enc.encode(m).write(to: manifestURL, options: .atomic)
     }
 
+    /// Modifica il registro con un blocco esclusivo: app, comando e monitoraggio possono scriverlo insieme.
+    static func withManifest<T>(_ body: (inout [Entry]) -> T) -> T {
+        Paths.ensure(quarantineRoot)
+        let fd = open(quarantineRoot.appendingPathComponent(".lock").path, O_CREAT | O_RDWR, 0o600)
+        if fd >= 0 { _ = flock(fd, LOCK_EX) }
+        defer { if fd >= 0 { _ = flock(fd, LOCK_UN); close(fd) } }
+        var m = manifest()
+        let r = body(&m)
+        saveManifest(m)
+        return r
+    }
+
     static let protectedPrefixes = ["/System/", "/usr/bin/", "/usr/sbin/", "/usr/lib/", "/usr/libexec/", "/bin/", "/sbin/",
                                     "/Library/Apple/", "/private/var/db/", "/etc/"]
 
@@ -62,7 +74,6 @@ enum Remediation {
         }
         guard !selected.isEmpty else { print("Nessun elemento da rimuovere con i criteri indicati."); return 0 }
 
-        var manifest = manifest()
         var needSudo = false
         var removed = 0
         for f in selected {
@@ -85,21 +96,20 @@ enum Remediation {
             if let pids = f.pids { for pid in pids { terminate(pid, expectedExe: f.target) } }
             if let p = f.plist {
                 unload(p)
-                switch quarantine(p, reason: f.title, into: &manifest) {
+                switch quarantine(p, reason: f.title) {
                 case .ok(let e): print("  ✓ \(tildePath(p)) → quarantena (\(e.id))"); removed += 1
                 case .denied: needSudo = true; print("  ✗ permesso negato per \(tildePath(p))")
                 case .failed(let m): print("  ✗ \(m)")
                 }
             }
             if let t = f.target, t != f.plist, FileManager.default.fileExists(atPath: t), isProtected(t) == nil {
-                switch quarantine(t, reason: f.title, into: &manifest) {
+                switch quarantine(t, reason: f.title) {
                 case .ok(let e): print("  ✓ \(tildePath(t)) → quarantena (\(e.id))"); removed += 1
                 case .denied: needSudo = true; print("  ✗ permesso negato per \(tildePath(t))")
                 case .failed(let m): print("  ✗ \(m)")
                 }
             }
         }
-        saveManifest(manifest)
         print("\n\(removed) elementi messi in quarantena in \(tildePath(quarantineRoot.path)).")
         if removed > 0 { print("Per ripristinarli: `supertimor restore <ID>` (elenco con `supertimor quarantine`).") }
         if needSudo { print("Alcuni elementi richiedono privilegi di amministratore: ripeti con `sudo supertimor remove ...`.") }
@@ -128,9 +138,18 @@ enum Remediation {
 
     enum Outcome { case ok(Entry), denied, failed(String) }
 
-    static func quarantine(_ path: String, reason: String, into manifest: inout [Entry]) -> Outcome {
+    static func quarantine(_ path: String, reason: String) -> Outcome {
+        withManifest { quarantine(path, reason: reason, into: &$0) }
+    }
+
+    private static func quarantine(_ path: String, reason: String, into manifest: inout [Entry]) -> Outcome {
         let fm = FileManager.default
-        let id = "Q" + String(Int(Date().timeIntervalSince1970)) + String(format: "%03d", manifest.count % 1000)
+        var n = manifest.count
+        var id: String
+        repeat {
+            id = "Q" + String(Int(Date().timeIntervalSince1970)) + String(format: "%03d", n % 1000)
+            n += 1
+        } while fm.fileExists(atPath: quarantineRoot.appendingPathComponent(id).path)
         let dir = quarantineRoot.appendingPathComponent(id)
         do {
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -160,14 +179,21 @@ enum Remediation {
         for e in m { print("\(e.id)  \(e.date)  \(tildePath(e.original))\n      motivo: \(e.reason)") }
     }
 
-    static func restore(_ ids: [String]) -> Int32 {
-        var m = manifest()
+    static func restore(_ ids: [String]) -> Int32 { withManifest { restore(ids, &$0) } }
+
+    private static func restore(_ ids: [String], _ m: inout [Entry]) -> Int32 {
+        var failed = false
         let fm = FileManager.default
         let targets = ids == ["--all"] ? m.map(\.id) : ids
         for id in targets {
-            guard let i = m.firstIndex(where: { $0.id == id }) else { print("\(id): non trovato"); continue }
+            guard let i = m.firstIndex(where: { $0.id == id }) else { print("\(id): non trovato"); failed = true; continue }
             let e = m[i]
-            if fm.fileExists(atPath: e.original) { print("\(id): esiste già un file in \(e.original)"); continue }
+            if fm.fileExists(atPath: e.original) { print("\(id): esiste già un file in \(e.original)"); failed = true; continue }
+            // Consentito prima di spostarlo: il monitoraggio lo vede ricomparire e non deve riprenderlo.
+            let allowedBefore = Allowlist.load()
+            if let fp = Allowlist.fingerprint(e.stored) {
+                var a = allowedBefore; a[fp] = e.original; Allowlist.save(a)
+            }
             do {
                 try fm.createDirectory(atPath: (e.original as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
                 try fm.moveItem(atPath: e.stored, toPath: e.original)
@@ -175,9 +201,8 @@ enum Remediation {
                 try? fm.removeItem(atPath: (e.stored as NSString).deletingLastPathComponent)
                 m.remove(at: i)
                 print("\(id): ripristinato in \(tildePath(e.original))" + (e.original.contains("/Launch") ? " (si riattiverà al prossimo login o riavvio)" : ""))
-            } catch { print("\(id): ripristino non riuscito: \(error.localizedDescription)") }
+            } catch { Allowlist.save(allowedBefore); failed = true; print("\(id): ripristino non riuscito: \(error.localizedDescription)") }
         }
-        saveManifest(m)
-        return 0
+        return failed ? 1 : 0
     }
 }

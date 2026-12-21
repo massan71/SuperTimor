@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ n: Notification) {
         let c = UNUserNotificationCenter.current()
         c.delegate = self
+        let restore = UNNotificationAction(identifier: "restore", title: "Ripristina")
+        c.setNotificationCategories([UNNotificationCategory(identifier: "quarantined", actions: [restore], intentIdentifiers: [])])
         c.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
@@ -22,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             func v(_ k: String) -> String? { q.first { $0.name == k }?.value }
             switch u.host {
             case "notify": post(title: v("title") ?? "SuperTimor", body: v("body") ?? "", id: v("id"), critical: v("level") == "high")
+            case "quarantined": if let id = v("id") { postQuarantined(id) }
             case "results": show("results")
             default: break
             }
@@ -40,6 +43,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         store?.reload()
     }
 
+    /// Il testo viene dal registro della quarantena, non dall'URL: un ID inesistente non mostra nulla.
+    func postQuarantined(_ id: String) {
+        store?.reload()
+        guard let e = Store.quarantineEntry(id) else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "SuperTimor: download pericoloso in quarantena"
+        content.body = "«\((e.original as NSString).lastPathComponent)» è stato spostato prima che lo aprissi. \(e.reason)"
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        content.categoryIdentifier = "quarantined"
+        content.userInfo = ["quarantine": id]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+    }
+
+    /// Pulsante «Ripristina» della notifica: funziona anche mentre è in corso una scansione.
+    func restore(_ id: String) {
+        guard Store.quarantineEntry(id) != nil, let cli = Store.findCLI() else { return }
+        Task.detached {
+            let r = Store.runSync([cli, "restore", id])
+            await MainActor.run {
+                self.post(title: r.code == 0 ? "SuperTimor: file ripristinato" : "SuperTimor: ripristino non riuscito",
+                          body: r.text.trimmingCharacters(in: .whitespacesAndNewlines), id: nil, critical: false)
+            }
+        }
+    }
+
     func show(_ id: String) {
         NSApp.activate(ignoringOtherApps: true)
         openWindow?(id)
@@ -55,7 +84,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // Clic sulla notifica: apre i risultati.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completion: @escaping () -> Void) {
-        Task { @MainActor in self.show("results"); completion() }
+        let id = response.notification.request.content.userInfo["quarantine"] as? String
+        let action = response.actionIdentifier
+        Task { @MainActor in
+            if action == "restore", let id { self.restore(id) } else { self.show("results") }
+            completion()
+        }
     }
 }
 
