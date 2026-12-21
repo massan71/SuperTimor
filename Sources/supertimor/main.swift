@@ -1,6 +1,6 @@
 import Foundation
 
-let version = "1.4.0"
+let version = "1.4.1"
 
 let usage = """
 supertimor — antimalware gratuito per macOS (scansione, euristica, IOC, analisi AI, quarantena, tempo reale)

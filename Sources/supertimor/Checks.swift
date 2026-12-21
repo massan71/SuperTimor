@@ -83,6 +83,16 @@ enum PersistenceChecks {
     }
 
     /// Analizza un plist di LaunchAgent/LaunchDaemon. Usato anche dal monitoraggio in tempo reale.
+    /// Lo stesso programma in esecuzione, anche se avviato dal collegamento di Homebrew. Contano il file o il
+    /// contenuto, mai solo il nome: un programma diverso chiamato «supertimor» viene analizzato.
+    static func isThisProgram(_ path: String) -> Bool {
+        guard let me = Bundle.main.executablePath else { return false }
+        func real(_ p: String) -> String { URL(fileURLWithPath: p).resolvingSymlinksInPath().path }
+        if real(path) == real(me) { return true }
+        guard let a = sha256File(path), let b = sha256File(me) else { return false }
+        return a == b
+    }
+
     static func analyzeLaunchPlist(_ plist: URL, _ ctx: ScanContext) {
         let r = ctx.report
         guard let d = loadPlist(plist) else {
@@ -96,7 +106,7 @@ enum PersistenceChecks {
         if args.isEmpty, let s = d["ProgramArguments"] as? String { args = [s] }
         let prog = d["Program"] as? String ?? args.first
         let cmdline = args.isEmpty ? (prog ?? "") : args.joined(separator: " ")
-        if label == Watcher.agentLabel, prog == Bundle.main.executablePath {
+        if label == Watcher.agentLabel, let prog, isThisProgram(prog) {
             r.add(.info, "persistenza", "Monitoraggio supertimor", path: plist.path); return
         }
 

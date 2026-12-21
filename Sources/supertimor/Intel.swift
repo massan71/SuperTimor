@@ -154,7 +154,7 @@ final class IntelDB {
         for f in ["malwarebazaar.json", "threatfox_hashes.json", "local_hashes.json"] {
             db.hashes.merge(read(f, [String: String].self) ?? [:]) { a, _ in a }
         }
-        db.domains = read("domains.json", [String: String].self) ?? [:]
+        db.domains = (read("domains.json", [String: String].self) ?? [:]).filter { !SharedHosts.contains($0.key) }
         db.ips = read("ips.json", [String: String].self) ?? [:]
         db.kev = read("kev.json", [KEVEntry].self) ?? []
         db.vulns = (read("nvd.json", [VulnResult].self) ?? []) + (read("osv.json", [VulnResult].self) ?? [])
@@ -477,4 +477,30 @@ func versionLess(_ a: String, _ b: String) -> Bool {
         if x != y { return x < y }
     }
     return false
+}
+
+/// Siti usati da tutti, dove chiunque può pubblicare. ThreatFox e URLhaus ne elencano singole pagine malevole:
+/// segnalare l'intero sito renderebbe sospetto ogni download da GitHub o Google Drive. Vale solo il nome esatto:
+/// un sottodominio assegnato a un utente (qualcuno.pages.dev, bucket.s3.amazonaws.com) resta nell'elenco.
+enum SharedHosts {
+    static let names: Set<String> = [
+        "github.com", "raw.githubusercontent.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
+        "codeload.github.com", "gist.github.com", "gist.githubusercontent.com", "user-images.githubusercontent.com", "github.io",
+        "gitlab.com", "bitbucket.org", "codeberg.org", "sourceforge.net", "downloads.sourceforge.net", "huggingface.co",
+        "npmjs.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "cdn.jsdelivr.net", "unpkg.com", "cdnjs.cloudflare.com",
+        "google.com", "drive.google.com", "docs.google.com", "sites.google.com", "drive.usercontent.google.com", "storage.googleapis.com",
+        "firebasestorage.googleapis.com", "script.google.com", "calendar.google.com", "youtube.com", "bing.com",
+        "dropbox.com", "dl.dropboxusercontent.com", "onedrive.live.com", "1drv.ms", "box.com", "icloud.com", "mega.nz", "mediafire.com",
+        "wetransfer.com", "we.tl", "archive.org", "s3.amazonaws.com", "amazonaws.com", "blob.core.windows.net",
+        "t.me", "telegram.org", "telegram.me", "api.telegram.org", "telegra.ph", "discord.com", "discord.gg", "cdn.discordapp.com",
+        "media.discordapp.net", "discordapp.com", "slack.com", "files.slack.com", "steamcommunity.com", "whatsapp.com",
+        "pastebin.com", "paste.ee", "rentry.co", "hastebin.com", "notion.so", "notion.site", "medium.com", "wordpress.com", "blogspot.com",
+        "apple.com", "microsoft.com", "download.microsoft.com", "cloudflare.com", "cloudflare-dns.com", "wikipedia.org",
+        "x.com", "twitter.com", "facebook.com", "instagram.com", "linkedin.com", "reddit.com", "bit.ly", "tinyurl.com", "t.co",
+        "claude.ai", "chatgpt.com", "chat.openai.com",
+    ]
+    static func contains(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return names.contains(h) || (h.hasPrefix("www.") && names.contains(String(h.dropFirst(4))))
+    }
 }

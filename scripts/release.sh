@@ -21,6 +21,8 @@ TAP=massan71/homebrew-tap
 git diff --quiet HEAD -- . ':!Sources/supertimor/main.swift' 2>/dev/null || echo "Nota: ci sono modifiche non salvate, entrano nel commit della release."
 gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1 && { echo "La release v$VERSION esiste già." >&2; exit 1; }
 
+[[ -z "${TAPDIR:-}" || -d "$TAPDIR/.git" ]] || { echo "TAPDIR non è una copia del tap: $TAPDIR" >&2; exit 1; }
+
 sed -i '' "s/^let version = \".*\"/let version = \"$VERSION\"/" Sources/supertimor/main.swift
 VERSION="$VERSION" ./scripts/build-app.sh
 ZIP="build/SuperTimor-$VERSION.zip"
